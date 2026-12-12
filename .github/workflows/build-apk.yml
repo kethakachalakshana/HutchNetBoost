@@ -13,6 +13,1742 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Generate HutchNetBoost App Source
+        run: |
+          mkdir -p app/src/main/java/com/hutchnetboost/app \
+                   app/src/main/res/layout \
+                   app/src/main/res/values \
+                   app/src/main/res/drawable \
+                   app/src/main/res/mipmap-anydpi-v26
+
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "HutchNetBoost"
+          include(":app")
+          EOF
+
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.hutchnetboost.app"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.hutchnetboost.app"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                      proguardFiles(
+                          getDefaultProguardFile("proguard-android-optimize.txt"),
+                          "proguard-rules.pro"
+                      )
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("androidx.activity:activity-ktx:1.9.1")
+              implementation("com.google.android.material:material:1.12.0")
+              implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+          }
+          EOF
+
+          cat << 'EOF' > app/proguard-rules.pro
+          -keep class com.hutchnetboost.app.** { *; }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.HutchNetBoost"
+                  android:usesCleartextTraffic="true">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTop"
+                      android:screenOrientation="portrait">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=".BoostService"
+                      android:enabled="true"
+                      android:exported="false"
+                      android:foregroundServiceType="dataSync" />
+
+              </application>
+
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/colors.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="bg_obsidian">#090A0F</color>
+              <color name="bg_card">#131520</color>
+              <color name="bg_card_dark">#0D0F17</color>
+              <color name="border_subtle">#262A3E</color>
+
+              <color name="neon_orange">#FF6A00</color>
+              <color name="neon_orange_bright">#FF9500</color>
+              <color name="neon_green">#00FF9D</color>
+              <color name="neon_amber">#FFD000</color>
+              <color name="neon_red">#FF2E63</color>
+              <color name="neon_cyan">#00E5FF</color>
+
+              <color name="text_primary">#F5F7FF</color>
+              <color name="text_secondary">#9BA3BA</color>
+              <color name="text_muted">#5C647D</color>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/strings.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">HutchNetBoost</string>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/themes.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Theme.HutchNetBoost" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+                  <item name="colorPrimary">@color/neon_orange</item>
+                  <item name="colorPrimaryVariant">@color/neon_orange_bright</item>
+                  <item name="colorOnPrimary">@color/bg_obsidian</item>
+                  <item name="colorSecondary">@color/neon_orange</item>
+                  <item name="android:statusBarColor">@color/bg_obsidian</item>
+                  <item name="android:navigationBarColor">@color/bg_obsidian</item>
+                  <item name="android:windowBackground">@color/bg_obsidian</item>
+              </style>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_card_neon.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="@color/bg_card" />
+              <stroke android:width="1dp" android:color="#40FF6A00" />
+              <corners android:radius="16dp" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_card_log.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="@color/bg_card_dark" />
+              <stroke android:width="1dp" android:color="@color/border_subtle" />
+              <corners android:radius="14dp" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_power_ring_off.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item>
+                  <shape android:shape="oval">
+                      <solid android:color="#1AFF6A00" />
+                      <stroke android:width="2dp" android:color="#55FF6A00" />
+                  </shape>
+              </item>
+              <item android:top="10dp" android:bottom="10dp" android:left="10dp" android:right="10dp">
+                  <shape android:shape="oval">
+                      <gradient
+                          android:type="radial"
+                          android:gradientRadius="120dp"
+                          android:startColor="#26FF6A00"
+                          android:endColor="#12141E" />
+                      <stroke android:width="3dp" android:color="@color/neon_orange" />
+                  </shape>
+              </item>
+          </layer-list>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_power_ring_on.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item>
+                  <shape android:shape="oval">
+                      <solid android:color="#2600FF9D" />
+                      <stroke android:width="2dp" android:color="#6600FF9D" />
+                  </shape>
+              </item>
+              <item android:top="10dp" android:bottom="10dp" android:left="10dp" android:right="10dp">
+                  <shape android:shape="oval">
+                      <gradient
+                          android:type="radial"
+                          android:gradientRadius="120dp"
+                          android:startColor="#38FF6A00"
+                          android:endColor="#0F1818" />
+                      <stroke android:width="3.5dp" android:color="@color/neon_green" />
+                  </shape>
+              </item>
+          </layer-list>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_power_ring_paused.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item>
+                  <shape android:shape="oval">
+                      <solid android:color="#22FFD000" />
+                      <stroke android:width="2dp" android:color="#66FFD000" />
+                  </shape>
+              </item>
+              <item android:top="10dp" android:bottom="10dp" android:left="10dp" android:right="10dp">
+                  <shape android:shape="oval">
+                      <solid android:color="#191814" />
+                      <stroke android:width="3dp" android:color="@color/neon_amber" />
+                  </shape>
+              </item>
+          </layer-list>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_chip_selected.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <gradient
+                  android:angle="0"
+                  android:startColor="@color/neon_orange"
+                  android:endColor="@color/neon_orange_bright" />
+              <corners android:radius="10dp" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_chip_unselected.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#1A1D2B" />
+              <stroke android:width="1dp" android:color="@color/border_subtle" />
+              <corners android:radius="10dp" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_input_neon.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="@color/bg_card_dark" />
+              <stroke android:width="1dp" android:color="#66FF6A00" />
+              <corners android:radius="10dp" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_bolt.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="36dp"
+              android:height="36dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24">
+              <path
+                  android:fillColor="#FF6A00"
+                  android:pathData="M11,21h-1l1,-7H7.5c-0.88,0 -0.33,-0.75 -0.31,-0.78C8.48,10.94 10.42,7.54 13.01,3h1l-1,7h3.51c0.4,0 0.62,0.19 0.4,0.66C12.97,17.55 11,21 11,21z" />
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_launcher_background.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path android:fillColor="#090A0F" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#1AFF6A00" android:pathData="M54,14 A40,40 0 1,1 53.99,14 Z" />
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_launcher_foreground.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#00000000"
+                  android:strokeColor="#FF6A00"
+                  android:strokeWidth="3.5"
+                  android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z" />
+              <path android:fillColor="#FF7A00" android:pathData="M58,28 L39,57 L52,57 L48,80 L69,50 L56,50 Z" />
+              <path android:fillColor="#FFD000" android:pathData="M57,33 L44,54 L54,54 L51,71 L64,52 L55,52 Z" />
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_background" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_background" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+
+          python3 - << 'PYEOF'
+          import os, struct, zlib, math
+
+          def write_png(path, w, h, rgba_bytes):
+              os.makedirs(os.path.dirname(path), exist_ok=True)
+              def chunk(tag, data):
+                  return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+              raw = b"".join(b"\x00" + rgba_bytes[y*w*4:(y+1)*w*4] for y in range(h))
+              png = (b"\x89PNG\r\n\x1a\n"
+                     + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(raw, 9))
+                     + chunk(b"IEND", b""))
+              with open(path, "wb") as f:
+                  f.write(png)
+
+          def pip(x, y, poly):
+              inside = False
+              j = len(poly) - 1
+              for i in range(len(poly)):
+                  xi, yi = poly[i]
+                  xj, yj = poly[j]
+                  if ((yi > y) != (yj > y)) and (x < (xj - xi) * (y - yi) / ((yj - yi) or 1e-9) + xi):
+                      inside = not inside
+                  j = i
+              return inside
+
+          bolt_outer = [(58, 24), (36, 58), (51, 58), (46, 84), (72, 48), (56, 48)]
+          bolt_inner = [(56, 31), (42, 55), (53, 55), (50, 75), (66, 51), (55, 51)]
+
+          for folder, sz in [("mipmap-mdpi", 48), ("mipmap-hdpi", 72), ("mipmap-xhdpi", 96), ("mipmap-xxhdpi", 144), ("mipmap-xxxhdpi", 192)]:
+              for rounded, name in [(False, "ic_launcher.png"), (True, "ic_launcher_round.png")]:
+                  buf = bytearray(sz * sz * 4)
+                  for py in range(sz):
+                      ny = (py + 0.5) * 108.0 / sz
+                      for px in range(sz):
+                          nx = (px + 0.5) * 108.0 / sz
+                          dist = math.hypot(nx - 54.0, ny - 54.0)
+                          if rounded and dist > 50.0:
+                              c = (0, 0, 0, 0)
+                          elif pip(nx, ny, bolt_inner):
+                              c = (255, 208, 0, 255)
+                          elif pip(nx, ny, bolt_outer):
+                              c = (255, 106, 0, 255)
+                          elif 36.0 <= dist <= 41.5:
+                              c = (255, 106, 0, 255)
+                          else:
+                              c = (9, 10, 15, 255)
+                          idx = (py * sz + px) * 4
+                          buf[idx:idx+4] = bytes(c)
+                  write_png(f"app/src/main/res/{folder}/{name}", sz, sz, bytes(buf))
+          PYEOF
+
+          cat << 'EOF' > app/src/main/res/layout/activity_main.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/bg_obsidian"
+              android:fillViewport="true">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:padding="18dp">
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:gravity="center_vertical"
+                      android:orientation="horizontal"
+                      android:paddingBottom="10dp">
+
+                      <ImageView
+                          android:layout_width="34dp"
+                          android:layout_height="34dp"
+                          android:contentDescription="@string/app_name"
+                          android:src="@drawable/ic_bolt" />
+
+                      <LinearLayout
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_marginStart="10dp"
+                          android:layout_weight="1"
+                          android:orientation="vertical">
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:letterSpacing="0.06"
+                              android:text="HUTCHNETBOOST"
+                              android:textColor="@color/neon_orange"
+                              android:textSize="20sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="4G KEEP-ALIVE &amp; AUTO-KICK ENGINE"
+                              android:textColor="@color/text_muted"
+                              android:textSize="10sp"
+                              android:textStyle="bold" />
+                      </LinearLayout>
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:background="@drawable/bg_chip_unselected"
+                          android:paddingStart="10dp"
+                          android:paddingEnd="10dp"
+                          android:paddingTop="4dp"
+                          android:paddingBottom="4dp"
+                          android:text="v1.0"
+                          android:textColor="@color/neon_orange_bright"
+                          android:textSize="11sp"
+                          android:textStyle="bold" />
+                  </LinearLayout>
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:gravity="center"
+                      android:orientation="vertical"
+                      android:paddingTop="14dp"
+                      android:paddingBottom="14dp">
+
+                      <FrameLayout
+                          android:id="@+id/btnPower"
+                          android:layout_width="172dp"
+                          android:layout_height="172dp"
+                          android:background="@drawable/bg_power_ring_off"
+                          android:clickable="true"
+                          android:focusable="true">
+
+                          <LinearLayout
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_gravity="center"
+                              android:gravity="center"
+                              android:orientation="vertical">
+
+                              <ImageView
+                                  android:layout_width="46dp"
+                                  android:layout_height="46dp"
+                                  android:contentDescription="Boost"
+                                  android:src="@drawable/ic_bolt" />
+
+                              <TextView
+                                  android:id="@+id/tvPowerLabel"
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="wrap_content"
+                                  android:layout_marginTop="6dp"
+                                  android:letterSpacing="0.08"
+                                  android:text="START BOOST"
+                                  android:textColor="@color/text_primary"
+                                  android:textSize="14sp"
+                                  android:textStyle="bold" />
+                          </LinearLayout>
+                      </FrameLayout>
+
+                      <TextView
+                          android:id="@+id/tvStatusBadge"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="12dp"
+                          android:letterSpacing="0.06"
+                          android:text="● IDLE / READY"
+                          android:textColor="@color/text_secondary"
+                          android:textSize="13sp"
+                          android:textStyle="bold" />
+
+                      <TextView
+                          android:id="@+id/tvActiveEndpoint"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="4dp"
+                          android:ellipsize="end"
+                          android:maxLines="1"
+                          android:text="TARGET: HUTCH  •  https://oneapp.hutch.lk"
+                          android:textColor="@color/text_muted"
+                          android:textSize="11sp" />
+                  </LinearLayout>
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="6dp"
+                      android:orientation="horizontal">
+
+                      <LinearLayout
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_marginEnd="6dp"
+                          android:layout_weight="1"
+                          android:background="@drawable/bg_card_neon"
+                          android:orientation="vertical"
+                          android:padding="12dp">
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="PING"
+                              android:textColor="@color/text_muted"
+                              android:textSize="10sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/tvPingValue"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="2dp"
+                              android:text="-- ms"
+                              android:textColor="@color/neon_orange_bright"
+                              android:textSize="18sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/tvAvgPing"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="AVG --"
+                              android:textColor="@color/text_secondary"
+                              android:textSize="10sp" />
+                      </LinearLayout>
+
+                      <LinearLayout
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_marginStart="3dp"
+                          android:layout_marginEnd="3dp"
+                          android:layout_weight="0.75"
+                          android:background="@drawable/bg_card_neon"
+                          android:orientation="vertical"
+                          android:padding="12dp">
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="OK"
+                              android:textColor="@color/text_muted"
+                              android:textSize="10sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/tvOkCount"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="2dp"
+                              android:text="0"
+                              android:textColor="@color/neon_green"
+                              android:textSize="18sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="HITS"
+                              android:textColor="@color/text_secondary"
+                              android:textSize="10sp" />
+                      </LinearLayout>
+
+                      <LinearLayout
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_marginStart="3dp"
+                          android:layout_marginEnd="3dp"
+                          android:layout_weight="0.75"
+                          android:background="@drawable/bg_card_neon"
+                          android:orientation="vertical"
+                          android:padding="12dp">
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="DROPS"
+                              android:textColor="@color/text_muted"
+                              android:textSize="10sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/tvDropCount"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="2dp"
+                              android:text="0"
+                              android:textColor="@color/neon_red"
+                              android:textSize="18sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="KICKS"
+                              android:textColor="@color/text_secondary"
+                              android:textSize="10sp" />
+                      </LinearLayout>
+
+                      <LinearLayout
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_marginStart="6dp"
+                          android:layout_weight="1"
+                          android:background="@drawable/bg_card_neon"
+                          android:orientation="vertical"
+                          android:padding="12dp">
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="UPTIME"
+                              android:textColor="@color/text_muted"
+                              android:textSize="10sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/tvUptime"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="2dp"
+                              android:fontFamily="monospace"
+                              android:text="00:00:00"
+                              android:textColor="@color/neon_cyan"
+                              android:textSize="14sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="ACTIVE"
+                              android:textColor="@color/text_secondary"
+                              android:textSize="10sp" />
+                      </LinearLayout>
+                  </LinearLayout>
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="14dp"
+                      android:background="@drawable/bg_card_neon"
+                      android:orientation="vertical"
+                      android:padding="14dp">
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:letterSpacing="0.06"
+                          android:text="NETWORK TARGET"
+                          android:textColor="@color/neon_orange"
+                          android:textSize="11sp"
+                          android:textStyle="bold" />
+
+                      <LinearLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="10dp"
+                          android:orientation="horizontal">
+
+                          <TextView
+                              android:id="@+id/chipHutch"
+                              android:layout_width="0dp"
+                              android:layout_height="36dp"
+                              android:layout_marginEnd="5dp"
+                              android:layout_weight="1"
+                              android:background="@drawable/bg_chip_selected"
+                              android:gravity="center"
+                              android:text="Hutch"
+                              android:textColor="@color/bg_obsidian"
+                              android:textSize="12sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/chipMobitel"
+                              android:layout_width="0dp"
+                              android:layout_height="36dp"
+                              android:layout_marginStart="3dp"
+                              android:layout_marginEnd="3dp"
+                              android:layout_weight="1"
+                              android:background="@drawable/bg_chip_unselected"
+                              android:gravity="center"
+                              android:text="Mobitel"
+                              android:textColor="@color/text_secondary"
+                              android:textSize="12sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/chipDialog"
+                              android:layout_width="0dp"
+                              android:layout_height="36dp"
+                              android:layout_marginStart="5dp"
+                              android:layout_weight="1"
+                              android:background="@drawable/bg_chip_unselected"
+                              android:gravity="center"
+                              android:text="Dialog"
+                              android:textColor="@color/text_secondary"
+                              android:textSize="12sp"
+                              android:textStyle="bold" />
+                      </LinearLayout>
+
+                      <LinearLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="8dp"
+                          android:orientation="horizontal">
+
+                          <TextView
+                              android:id="@+id/chipAirtel"
+                              android:layout_width="0dp"
+                              android:layout_height="36dp"
+                              android:layout_marginEnd="5dp"
+                              android:layout_weight="1"
+                              android:background="@drawable/bg_chip_unselected"
+                              android:gravity="center"
+                              android:text="Airtel"
+                              android:textColor="@color/text_secondary"
+                              android:textSize="12sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/chipCustom"
+                              android:layout_width="0dp"
+                              android:layout_height="36dp"
+                              android:layout_marginStart="5dp"
+                              android:layout_weight="1"
+                              android:background="@drawable/bg_chip_unselected"
+                              android:gravity="center"
+                              android:text="Custom URL"
+                              android:textColor="@color/text_secondary"
+                              android:textSize="12sp"
+                              android:textStyle="bold" />
+                      </LinearLayout>
+
+                      <LinearLayout
+                          android:id="@+id/layoutCustomUrl"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="10dp"
+                          android:orientation="vertical"
+                          android:visibility="gone">
+
+                          <EditText
+                              android:id="@+id/etCustomUrl"
+                              android:layout_width="match_parent"
+                              android:layout_height="44dp"
+                              android:background="@drawable/bg_input_neon"
+                              android:hint="https://oneapp.hutch.lk"
+                              android:inputType="textUri"
+                              android:paddingStart="12dp"
+                              android:paddingEnd="12dp"
+                              android:singleLine="true"
+                              android:textColor="@color/text_primary"
+                              android:textColorHint="@color/text_muted"
+                              android:textSize="13sp" />
+                      </LinearLayout>
+                  </LinearLayout>
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="12dp"
+                      android:background="@drawable/bg_card_neon"
+                      android:orientation="vertical"
+                      android:padding="14dp">
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:letterSpacing="0.06"
+                          android:text="PULSE INTERVAL &amp; BATTERY"
+                          android:textColor="@color/neon_orange"
+                          android:textSize="11sp"
+                          android:textStyle="bold" />
+
+                      <LinearLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="10dp"
+                          android:orientation="horizontal">
+
+                          <TextView
+                              android:id="@+id/chipInt5"
+                              android:layout_width="0dp"
+                              android:layout_height="36dp"
+                              android:layout_marginEnd="4dp"
+                              android:layout_weight="1"
+                              android:background="@drawable/bg_chip_unselected"
+                              android:gravity="center"
+                              android:text="5s (Max)"
+                              android:textColor="@color/text_secondary"
+                              android:textSize="12sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/chipInt10"
+                              android:layout_width="0dp"
+                              android:layout_height="36dp"
+                              android:layout_marginStart="3dp"
+                              android:layout_marginEnd="3dp"
+                              android:layout_weight="1"
+                              android:background="@drawable/bg_chip_selected"
+                              android:gravity="center"
+                              android:text="10s ★"
+                              android:textColor="@color/bg_obsidian"
+                              android:textSize="12sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/chipInt15"
+                              android:layout_width="0dp"
+                              android:layout_height="36dp"
+                              android:layout_marginStart="3dp"
+                              android:layout_marginEnd="3dp"
+                              android:layout_weight="1"
+                              android:background="@drawable/bg_chip_unselected"
+                              android:gravity="center"
+                              android:text="15s"
+                              android:textColor="@color/text_secondary"
+                              android:textSize="12sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/chipInt25"
+                              android:layout_width="0dp"
+                              android:layout_height="36dp"
+                              android:layout_marginStart="4dp"
+                              android:layout_weight="1"
+                              android:background="@drawable/bg_chip_unselected"
+                              android:gravity="center"
+                              android:text="25s (Eco)"
+                              android:textColor="@color/text_secondary"
+                              android:textSize="12sp"
+                              android:textStyle="bold" />
+                      </LinearLayout>
+
+                      <LinearLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="12dp"
+                          android:gravity="center_vertical"
+                          android:orientation="horizontal">
+
+                          <LinearLayout
+                              android:layout_width="0dp"
+                              android:layout_height="wrap_content"
+                              android:layout_weight="1"
+                              android:orientation="vertical">
+
+                              <TextView
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="wrap_content"
+                                  android:text="Smart Auto-Pause"
+                                  android:textColor="@color/text_primary"
+                                  android:textSize="13sp"
+                                  android:textStyle="bold" />
+
+                              <TextView
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="wrap_content"
+                                  android:text="Pause automatically when Wi-Fi &amp; Data are off"
+                                  android:textColor="@color/text_muted"
+                                  android:textSize="11sp" />
+                          </LinearLayout>
+
+                          <androidx.appcompat.widget.SwitchCompat
+                              android:id="@+id/switchAutoPause"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:checked="true" />
+                      </LinearLayout>
+
+                      <TextView
+                          android:id="@+id/btnBatterySettings"
+                          android:layout_width="match_parent"
+                          android:layout_height="38dp"
+                          android:layout_marginTop="10dp"
+                          android:background="@drawable/bg_chip_unselected"
+                          android:gravity="center"
+                          android:text="⚡ Allow Unrestricted Background Battery"
+                          android:textColor="@color/neon_orange_bright"
+                          android:textSize="12sp"
+                          android:textStyle="bold" />
+                  </LinearLayout>
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="12dp"
+                      android:layout_marginBottom="14dp"
+                      android:background="@drawable/bg_card_log"
+                      android:orientation="vertical"
+                      android:padding="12dp">
+
+                      <LinearLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:gravity="center_vertical"
+                          android:orientation="horizontal">
+
+                          <TextView
+                              android:layout_width="0dp"
+                              android:layout_height="wrap_content"
+                              android:layout_weight="1"
+                              android:letterSpacing="0.06"
+                              android:text="LIVE TELEMETRY LOG"
+                              android:textColor="@color/neon_orange"
+                              android:textSize="11sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/btnClearLog"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:paddingStart="8dp"
+                              android:paddingEnd="8dp"
+                              android:paddingTop="3dp"
+                              android:paddingBottom="3dp"
+                              android:text="CLEAR"
+                              android:textColor="@color/text_secondary"
+                              android:textSize="11sp"
+                              android:textStyle="bold" />
+                      </LinearLayout>
+
+                      <TextView
+                          android:id="@+id/tvLogConsole"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="8dp"
+                          android:fontFamily="monospace"
+                          android:lineSpacingExtra="3dp"
+                          android:minLines="6"
+                          android:text="&gt; Ready. Tap START BOOST to keep 4G active..."
+                          android:textColor="@color/text_muted"
+                          android:textSize="11sp" />
+                  </LinearLayout>
+
+              </LinearLayout>
+          </ScrollView>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/hutchnetboost/app/BoostConfig.kt
+          package com.hutchnetboost.app
+
+          import android.content.Context
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.flow.StateFlow
+          import kotlinx.coroutines.flow.asStateFlow
+          import kotlinx.coroutines.flow.update
+
+          enum class NetworkPreset(val id: String, val label: String, val defaultUrl: String) {
+              HUTCH("hutch", "Hutch", "https://oneapp.hutch.lk"),
+              MOBITEL("mobitel", "Mobitel", "https://selfcare.mobitel.lk"),
+              DIALOG("dialog", "Dialog", "https://www.dialog.lk"),
+              AIRTEL("airtel", "Airtel", "https://www.airtel.lk"),
+              CUSTOM("custom", "Custom", "https://oneapp.hutch.lk");
+
+              companion object {
+                  fun fromId(id: String?): NetworkPreset =
+                      values().firstOrNull { it.id == id } ?: HUTCH
+              }
+          }
+
+          enum class EngineStatus {
+              STOPPED, CONNECTING, FAST, SLOW, DROP, PAUSED
+          }
+
+          data class LogEntry(
+              val timestamp: String,
+              val status: EngineStatus,
+              val message: String
+          )
+
+          data class BoostUiState(
+              val isRunning: Boolean = false,
+              val status: EngineStatus = EngineStatus.STOPPED,
+              val lastPingMs: Int = 0,
+              val avgPingMs: Int = 0,
+              val okCount: Int = 0,
+              val dropCount: Int = 0,
+              val uptimeSeconds: Long = 0L,
+              val activeTargetName: String = "Hutch",
+              val logs: List<LogEntry> = emptyList()
+          )
+
+          object BoostState {
+              private val _uiState = MutableStateFlow(BoostUiState())
+              val uiState: StateFlow<BoostUiState> = _uiState.asStateFlow()
+
+              fun update(transform: (BoostUiState) -> BoostUiState) {
+                  _uiState.update(transform)
+              }
+
+              fun addLog(entry: LogEntry) {
+                  _uiState.update { current ->
+                      current.copy(logs = (listOf(entry) + current.logs).take(100))
+                  }
+              }
+
+              fun clearLogs() {
+                  _uiState.update { it.copy(logs = emptyList()) }
+              }
+
+              fun resetSession(targetName: String) {
+                  _uiState.update { current ->
+                      current.copy(
+                          isRunning = true,
+                          status = EngineStatus.CONNECTING,
+                          lastPingMs = 0,
+                          avgPingMs = 0,
+                          okCount = 0,
+                          dropCount = 0,
+                          uptimeSeconds = 0L,
+                          activeTargetName = targetName
+                      )
+                  }
+              }
+
+              fun markStopped() {
+                  _uiState.update { it.copy(isRunning = false, status = EngineStatus.STOPPED) }
+              }
+          }
+
+          object BoostPrefs {
+              private const val PREF_NAME = "hutchnetboost_prefs"
+              private const val KEY_PRESET = "preset_id"
+              private const val KEY_CUSTOM_URL = "custom_url"
+              private const val KEY_INTERVAL = "interval_sec"
+              private const val KEY_AUTO_PAUSE = "auto_pause"
+
+              private fun prefs(context: Context) =
+                  context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+
+              fun getPreset(context: Context): NetworkPreset =
+                  NetworkPreset.fromId(prefs(context).getString(KEY_PRESET, NetworkPreset.HUTCH.id))
+
+              fun setPreset(context: Context, preset: NetworkPreset) {
+                  prefs(context).edit().putString(KEY_PRESET, preset.id).apply()
+              }
+
+              fun getCustomUrl(context: Context): String =
+                  prefs(context).getString(KEY_CUSTOM_URL, "https://oneapp.hutch.lk") ?: "https://oneapp.hutch.lk"
+
+              fun setCustomUrl(context: Context, url: String) {
+                  prefs(context).edit().putString(KEY_CUSTOM_URL, url.trim()).apply()
+              }
+
+              fun getIntervalSeconds(context: Context): Int =
+                  prefs(context).getInt(KEY_INTERVAL, 10).coerceIn(5, 30)
+
+              fun setIntervalSeconds(context: Context, seconds: Int) {
+                  prefs(context).edit().putInt(KEY_INTERVAL, seconds.coerceIn(5, 30)).apply()
+              }
+
+              fun isAutoPauseEnabled(context: Context): Boolean =
+                  prefs(context).getBoolean(KEY_AUTO_PAUSE, true)
+
+              fun setAutoPauseEnabled(context: Context, enabled: Boolean) {
+                  prefs(context).edit().putBoolean(KEY_AUTO_PAUSE, enabled).apply()
+              }
+
+              fun getEffectiveTargetUrl(context: Context): String {
+                  val preset = getPreset(context)
+                  if (preset == NetworkPreset.CUSTOM) {
+                      val raw = getCustomUrl(context).trim()
+                      if (raw.isEmpty()) return NetworkPreset.HUTCH.defaultUrl
+                      return if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
+                  }
+                  return preset.defaultUrl
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/hutchnetboost/app/BoostService.kt
+          package com.hutchnetboost.app
+
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.ServiceInfo
+          import android.net.ConnectivityManager
+          import android.net.NetworkCapabilities
+          import android.os.Build
+          import android.os.IBinder
+          import android.os.PowerManager
+          import androidx.core.app.NotificationCompat
+          import kotlinx.coroutines.CoroutineScope
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.Job
+          import kotlinx.coroutines.SupervisorJob
+          import kotlinx.coroutines.cancel
+          import kotlinx.coroutines.delay
+          import kotlinx.coroutines.isActive
+          import kotlinx.coroutines.launch
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+
+          class BoostService : Service() {
+
+              companion object {
+                  const val ACTION_START = "com.hutchnetboost.app.ACTION_START"
+                  const val ACTION_STOP = "com.hutchnetboost.app.ACTION_STOP"
+                  private const val CHANNEL_ID = "hutchnetboost_channel"
+                  private const val NOTIFICATION_ID = 1001
+                  private const val NET_CHECK_URL = "https://clients3.google.com/generate_204"
+                  private const val FALLBACK_KICK_URL = "https://1.1.1.1"
+              }
+
+              private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+              private var engineJob: Job? = null
+              private var uptimeJob: Job? = null
+              private var wakeLock: PowerManager.WakeLock? = null
+
+              private var okCount = 0
+              private var dropCount = 0
+              private var totalNetMs = 0L
+              private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onCreate() {
+                  super.onCreate()
+                  createNotificationChannel()
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  return when (intent?.action) {
+                      ACTION_STOP -> {
+                          stopEngine()
+                          START_NOT_STICKY
+                      }
+                      else -> {
+                          startEngine()
+                          START_STICKY
+                      }
+                  }
+              }
+
+              private fun startEngine() {
+                  if (engineJob?.isActive == true) return
+                  okCount = 0
+                  dropCount = 0
+                  totalNetMs = 0L
+
+                  val preset = BoostPrefs.getPreset(this)
+                  BoostState.resetSession(preset.label)
+                  BoostState.addLog(
+                      LogEntry(now(), EngineStatus.CONNECTING, "Engine started -> ${preset.label} (${BoostPrefs.getEffectiveTargetUrl(this)})")
+                  )
+
+                  acquireWakeLock()
+
+                  val initialNotification = buildNotification("Starting ${preset.label} boost...")
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      startForeground(NOTIFICATION_ID, initialNotification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                  } else {
+                      startForeground(NOTIFICATION_ID, initialNotification)
+                  }
+
+                  uptimeJob?.cancel()
+                  uptimeJob = serviceScope.launch {
+                      while (isActive) {
+                          delay(1000L)
+                          BoostState.update { it.copy(uptimeSeconds = it.uptimeSeconds + 1L) }
+                      }
+                  }
+
+                  engineJob?.cancel()
+                  engineJob = serviceScope.launch {
+                      var wasPaused = false
+                      while (isActive) {
+                          val presetNow = BoostPrefs.getPreset(this@BoostService)
+                          val targetUrl = BoostPrefs.getEffectiveTargetUrl(this@BoostService)
+                          val intervalSec = BoostPrefs.getIntervalSeconds(this@BoostService)
+                          val autoPause = BoostPrefs.isAutoPauseEnabled(this@BoostService)
+
+                          if (autoPause && !isNetworkConnected()) {
+                              if (!wasPaused) {
+                                  wasPaused = true
+                                  BoostState.update { it.copy(status = EngineStatus.PAUSED, activeTargetName = presetNow.label) }
+                                  BoostState.addLog(LogEntry(now(), EngineStatus.PAUSED, "PAUSED | No Wi-Fi or Mobile Data detected"))
+                                  updateNotification("PAUSED • Waiting for network...")
+                              }
+                              delay(5000L)
+                              continue
+                          }
+
+                          if (wasPaused) {
+                              wasPaused = false
+                              BoostState.addLog(LogEntry(now(), EngineStatus.CONNECTING, "Network restored -> Resuming ${presetNow.label} boost"))
+                          }
+
+                          val targetRes = probeUrl(targetUrl, 5000)
+                          val netRes = probeUrl(NET_CHECK_URL, 4000)
+                          val targetSecStr = String.format(Locale.US, "%.2f", targetRes.elapsedMs / 1000.0)
+                          val netMs = netRes.elapsedMs.toInt()
+                          val sleepSec: Int
+
+                          if (targetRes.code == 0 && netRes.code == 0) {
+                              dropCount++
+                              sleepSec = 3
+                              BoostState.update {
+                                  it.copy(status = EngineStatus.DROP, lastPingMs = 0, dropCount = dropCount, activeTargetName = presetNow.label)
+                              }
+                              BoostState.addLog(LogEntry(now(), EngineStatus.DROP, "DROP | ${presetNow.label}: 000 (${targetSecStr}s) | Wake-up burst! Retry 3s"))
+                              updateNotification("DROP • Wake-up burst! | OK: $okCount | Drops: $dropCount")
+                              probeUrl(targetUrl, 3000)
+                              probeUrl(FALLBACK_KICK_URL, 3000)
+                          } else if (targetRes.code == 0 || netRes.code == 0 || targetRes.elapsedMs > 3000L || netRes.elapsedMs > 1500L) {
+                              okCount++
+                              val effectivePing = if (netRes.code != 0) netMs else targetRes.elapsedMs.toInt()
+                              totalNetMs += effectivePing
+                              val avgMs = (totalNetMs / okCount).toInt()
+                              sleepSec = minOf(5, intervalSec)
+                              BoostState.update {
+                                  it.copy(status = EngineStatus.SLOW, lastPingMs = effectivePing, avgPingMs = avgMs, okCount = okCount, dropCount = dropCount, activeTargetName = presetNow.label)
+                              }
+                              BoostState.addLog(LogEntry(now(), EngineStatus.SLOW, "SLOW | ${presetNow.label}: ${targetRes.code} (${targetSecStr}s) | Net: ${effectivePing}ms | Next ${sleepSec}s"))
+                              updateNotification("SLOW • ${effectivePing}ms | OK: $okCount | Drops: $dropCount")
+                          } else {
+                              okCount++
+                              totalNetMs += netMs
+                              val avgMs = (totalNetMs / okCount).toInt()
+                              sleepSec = intervalSec
+                              BoostState.update {
+                                  it.copy(status = EngineStatus.FAST, lastPingMs = netMs, avgPingMs = avgMs, okCount = okCount, dropCount = dropCount, activeTargetName = presetNow.label)
+                              }
+                              BoostState.addLog(LogEntry(now(), EngineStatus.FAST, "FAST | ${presetNow.label}: ${targetRes.code} (${targetSecStr}s) | Net: ${netMs}ms | Next ${sleepSec}s"))
+                              updateNotification("ACTIVE • ${netMs}ms (${presetNow.label}) | OK: $okCount | Drops: $dropCount")
+                          }
+
+                          delay(sleepSec * 1000L)
+                      }
+                  }
+              }
+
+              private fun stopEngine() {
+                  engineJob?.cancel()
+                  uptimeJob?.cancel()
+                  engineJob = null
+                  uptimeJob = null
+                  releaseWakeLock()
+                  BoostState.addLog(LogEntry(now(), EngineStatus.STOPPED, "Boost stopped by user."))
+                  BoostState.markStopped()
+                  stopForeground(STOP_FOREGROUND_REMOVE)
+                  stopSelf()
+              }
+
+              private data class ProbeResult(val code: Int, val elapsedMs: Long)
+
+              private fun probeUrl(urlString: String, timeoutMs: Int): ProbeResult {
+                  val start = System.currentTimeMillis()
+                  var conn: HttpURLConnection? = null
+                  return try {
+                      conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+                          requestMethod = "GET"
+                          connectTimeout = minOf(4000, timeoutMs)
+                          readTimeout = timeoutMs
+                          instanceFollowRedirects = false
+                          useCaches = false
+                          setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+                          setRequestProperty("Connection", "close")
+                      }
+                      val code = conn.responseCode
+                      try {
+                          val stream = if (code in 200..399) conn.inputStream else conn.errorStream
+                          stream?.use { it.read(ByteArray(512)) }
+                      } catch (_: Exception) {}
+                      ProbeResult(code, (System.currentTimeMillis() - start).coerceAtLeast(1L))
+                  } catch (_: Exception) {
+                      ProbeResult(0, (System.currentTimeMillis() - start).coerceAtLeast(1L))
+                  } finally {
+                      conn?.disconnect()
+                  }
+              }
+
+              private fun isNetworkConnected(): Boolean {
+                  val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                  val network = cm.activeNetwork ?: return false
+                  val caps = cm.getNetworkCapabilities(network) ?: return false
+                  return caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                      caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                      caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+              }
+
+              private fun acquireWakeLock() {
+                  try {
+                      if (wakeLock?.isHeld == true) return
+                      val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                      wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HutchNetBoost::KeepAliveLock").apply {
+                          setReferenceCounted(false)
+                          acquire(6 * 60 * 60 * 1000L)
+                      }
+                  } catch (_: Exception) {}
+              }
+
+              private fun releaseWakeLock() {
+                  try {
+                      if (wakeLock?.isHeld == true) wakeLock?.release()
+                  } catch (_: Exception) {}
+                  wakeLock = null
+              }
+
+              private fun createNotificationChannel() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      val channel = NotificationChannel(CHANNEL_ID, "HutchNetBoost Engine", NotificationManager.IMPORTANCE_LOW).apply {
+                          description = "Live connection keep-alive status"
+                          setShowBadge(false)
+                      }
+                      getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+                  }
+              }
+
+              private fun buildNotification(statusText: String): Notification {
+                  val openPending = PendingIntent.getActivity(
+                      this, 0,
+                      Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP },
+                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                  )
+                  val stopPending = PendingIntent.getService(
+                      this, 1,
+                      Intent(this, BoostService::class.java).apply { action = ACTION_STOP },
+                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                  )
+                  return NotificationCompat.Builder(this, CHANNEL_ID)
+                      .setSmallIcon(R.drawable.ic_bolt)
+                      .setContentTitle("HutchNetBoost")
+                      .setContentText(statusText)
+                      .setOngoing(true)
+                      .setOnlyAlertOnce(true)
+                      .setColor(0xFFFF6A00.toInt())
+                      .setContentIntent(openPending)
+                      .addAction(0, "STOP", stopPending)
+                      .build()
+              }
+
+              private fun updateNotification(statusText: String) {
+                  getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(statusText))
+              }
+
+              private fun now(): String = timeFormat.format(Date())
+
+              override fun onDestroy() {
+                  releaseWakeLock()
+                  serviceScope.cancel()
+                  super.onDestroy()
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/hutchnetboost/app/MainActivity.kt
+          package com.hutchnetboost.app
+
+          import android.Manifest
+          import android.animation.ObjectAnimator
+          import android.animation.PropertyValuesHolder
+          import android.animation.ValueAnimator
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.text.Editable
+          import android.text.SpannableStringBuilder
+          import android.text.Spanned
+          import android.text.TextWatcher
+          import android.text.style.ForegroundColorSpan
+          import android.view.View
+          import android.widget.EditText
+          import android.widget.FrameLayout
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.appcompat.widget.SwitchCompat
+          import androidx.core.content.ContextCompat
+          import androidx.lifecycle.Lifecycle
+          import androidx.lifecycle.lifecycleScope
+          import androidx.lifecycle.repeatOnLifecycle
+          import kotlinx.coroutines.launch
+          import java.util.Locale
+
+          class MainActivity : AppCompatActivity() {
+
+              private lateinit var btnPower: FrameLayout
+              private lateinit var tvPowerLabel: TextView
+              private lateinit var tvStatusBadge: TextView
+              private lateinit var tvActiveEndpoint: TextView
+              private lateinit var tvPingValue: TextView
+              private lateinit var tvAvgPing: TextView
+              private lateinit var tvOkCount: TextView
+              private lateinit var tvDropCount: TextView
+              private lateinit var tvUptime: TextView
+              private lateinit var chipHutch: TextView
+              private lateinit var chipMobitel: TextView
+              private lateinit var chipDialog: TextView
+              private lateinit var chipAirtel: TextView
+              private lateinit var chipCustom: TextView
+              private lateinit var layoutCustomUrl: LinearLayout
+              private lateinit var etCustomUrl: EditText
+              private lateinit var chipInt5: TextView
+              private lateinit var chipInt10: TextView
+              private lateinit var chipInt15: TextView
+              private lateinit var chipInt25: TextView
+              private lateinit var switchAutoPause: SwitchCompat
+              private lateinit var btnBatterySettings: TextView
+              private lateinit var btnClearLog: TextView
+              private lateinit var tvLogConsole: TextView
+
+              private var pulseAnimator: ObjectAnimator? = null
+              private var pendingStartAfterPermission = false
+
+              private val notificationPermissionLauncher =
+                  registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+                      if (pendingStartAfterPermission) {
+                          pendingStartAfterPermission = false
+                          startBoostService()
+                      }
+                  }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_main)
+                  bindViews()
+                  setupControls()
+                  refreshPresetChips()
+                  refreshIntervalChips()
+                  observeState()
+              }
+
+              private fun bindViews() {
+                  btnPower = findViewById(R.id.btnPower)
+                  tvPowerLabel = findViewById(R.id.tvPowerLabel)
+                  tvStatusBadge = findViewById(R.id.tvStatusBadge)
+                  tvActiveEndpoint = findViewById(R.id.tvActiveEndpoint)
+                  tvPingValue = findViewById(R.id.tvPingValue)
+                  tvAvgPing = findViewById(R.id.tvAvgPing)
+                  tvOkCount = findViewById(R.id.tvOkCount)
+                  tvDropCount = findViewById(R.id.tvDropCount)
+                  tvUptime = findViewById(R.id.tvUptime)
+                  chipHutch = findViewById(R.id.chipHutch)
+                  chipMobitel = findViewById(R.id.chipMobitel)
+                  chipDialog = findViewById(R.id.chipDialog)
+                  chipAirtel = findViewById(R.id.chipAirtel)
+                  chipCustom = findViewById(R.id.chipCustom)
+                  layoutCustomUrl = findViewById(R.id.layoutCustomUrl)
+                  etCustomUrl = findViewById(R.id.etCustomUrl)
+                  chipInt5 = findViewById(R.id.chipInt5)
+                  chipInt10 = findViewById(R.id.chipInt10)
+                  chipInt15 = findViewById(R.id.chipInt15)
+                  chipInt25 = findViewById(R.id.chipInt25)
+                  switchAutoPause = findViewById(R.id.switchAutoPause)
+                  btnBatterySettings = findViewById(R.id.btnBatterySettings)
+                  btnClearLog = findViewById(R.id.btnClearLog)
+                  tvLogConsole = findViewById(R.id.tvLogConsole)
+              }
+
+              private fun setupControls() {
+                  btnPower.setOnClickListener {
+                      if (BoostState.uiState.value.isRunning) stopBoostService() else requestNotificationAndStart()
+                  }
+
+                  mapOf(
+                      chipHutch to NetworkPreset.HUTCH,
+                      chipMobitel to NetworkPreset.MOBITEL,
+                      chipDialog to NetworkPreset.DIALOG,
+                      chipAirtel to NetworkPreset.AIRTEL,
+                      chipCustom to NetworkPreset.CUSTOM
+                  ).forEach { (view, preset) ->
+                      view.setOnClickListener {
+                          BoostPrefs.setPreset(this, preset)
+                          refreshPresetChips()
+                      }
+                  }
+
+                  etCustomUrl.setText(BoostPrefs.getCustomUrl(this))
+                  etCustomUrl.addTextChangedListener(object : TextWatcher {
+                      override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                      override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                      override fun afterTextChanged(s: Editable?) {
+                          BoostPrefs.setCustomUrl(this@MainActivity, s?.toString() ?: "")
+                          updateActiveEndpointText()
+                      }
+                  })
+
+                  mapOf(
+                      chipInt5 to 5,
+                      chipInt10 to 10,
+                      chipInt15 to 15,
+                      chipInt25 to 25
+                  ).forEach { (view, sec) ->
+                      view.setOnClickListener {
+                          BoostPrefs.setIntervalSeconds(this, sec)
+                          refreshIntervalChips()
+                      }
+                  }
+
+                  switchAutoPause.isChecked = BoostPrefs.isAutoPauseEnabled(this)
+                  switchAutoPause.setOnCheckedChangeListener { _, isChecked ->
+                      BoostPrefs.setAutoPauseEnabled(this, isChecked)
+                  }
+
+                  btnBatterySettings.setOnClickListener {
+                      try {
+                          startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                      } catch (_: Exception) {
+                          startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                              data = Uri.parse("package:$packageName")
+                          })
+                      }
+                      Toast.makeText(this, "Select HutchNetBoost -> Unrestricted", Toast.LENGTH_LONG).show()
+                  }
+
+                  btnClearLog.setOnClickListener { BoostState.clearLogs() }
+              }
+
+              private fun refreshPresetChips() {
+                  val selected = BoostPrefs.getPreset(this)
+                  listOf(
+                      chipHutch to NetworkPreset.HUTCH,
+                      chipMobitel to NetworkPreset.MOBITEL,
+                      chipDialog to NetworkPreset.DIALOG,
+                      chipAirtel to NetworkPreset.AIRTEL,
+                      chipCustom to NetworkPreset.CUSTOM
+                  ).forEach { (chip, preset) ->
+                      val active = preset == selected
+                      chip.setBackgroundResource(if (active) R.drawable.bg_chip_selected else R.drawable.bg_chip_unselected)
+                      chip.setTextColor(ContextCompat.getColor(this, if (active) R.color.bg_obsidian else R.color.text_secondary))
+                  }
+                  layoutCustomUrl.visibility = if (selected == NetworkPreset.CUSTOM) View.VISIBLE else View.GONE
+                  updateActiveEndpointText()
+              }
+
+              private fun refreshIntervalChips() {
+                  val current = BoostPrefs.getIntervalSeconds(this)
+                  listOf(chipInt5 to 5, chipInt10 to 10, chipInt15 to 15, chipInt25 to 25).forEach { (chip, sec) ->
+                      val active = sec == current
+                      chip.setBackgroundResource(if (active) R.drawable.bg_chip_selected else R.drawable.bg_chip_unselected)
+                      chip.setTextColor(ContextCompat.getColor(this, if (active) R.color.bg_obsidian else R.color.text_secondary))
+                  }
+              }
+
+              private fun updateActiveEndpointText() {
+                  val preset = BoostPrefs.getPreset(this)
+                  tvActiveEndpoint.text = "TARGET: ${preset.label.uppercase(Locale.US)}  •  ${BoostPrefs.getEffectiveTargetUrl(this)}"
+              }
+
+              private fun requestNotificationAndStart() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                      if (!granted) {
+                          pendingStartAfterPermission = true
+                          notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                          return
+                      }
+                  }
+                  startBoostService()
+              }
+
+              private fun startBoostService() {
+                  ContextCompat.startForegroundService(this, Intent(this, BoostService::class.java).apply {
+                      action = BoostService.ACTION_START
+                  })
+              }
+
+              private fun stopBoostService() {
+                  startService(Intent(this, BoostService::class.java).apply {
+                      action = BoostService.ACTION_STOP
+                  })
+              }
+
+              private fun observeState() {
+                  lifecycleScope.launch {
+                      repeatOnLifecycle(Lifecycle.State.STARTED) {
+                          BoostState.uiState.collect { renderState(it) }
+                      }
+                  }
+              }
+
+              private fun renderState(state: BoostUiState) {
+                  if (state.isRunning) {
+                      tvPowerLabel.text = "STOP BOOST"
+                      startPulse()
+                  } else {
+                      tvPowerLabel.text = "START BOOST"
+                      stopPulse()
+                  }
+
+                  when (state.status) {
+                      EngineStatus.STOPPED -> {
+                          btnPower.setBackgroundResource(R.drawable.bg_power_ring_off)
+                          tvStatusBadge.text = "● IDLE / READY"
+                          tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                      }
+                      EngineStatus.CONNECTING -> {
+                          btnPower.setBackgroundResource(R.drawable.bg_power_ring_on)
+                          tvStatusBadge.text = "● CONNECTING..."
+                          tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.neon_orange))
+                      }
+                      EngineStatus.FAST -> {
+                          btnPower.setBackgroundResource(R.drawable.bg_power_ring_on)
+                          tvStatusBadge.text = "● BOOST ACTIVE • FAST"
+                          tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.neon_green))
+                      }
+                      EngineStatus.SLOW -> {
+                          btnPower.setBackgroundResource(R.drawable.bg_power_ring_paused)
+                          tvStatusBadge.text = "● BOOST ACTIVE • SLOW"
+                          tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.neon_amber))
+                      }
+                      EngineStatus.DROP -> {
+                          btnPower.setBackgroundResource(R.drawable.bg_power_ring_paused)
+                          tvStatusBadge.text = "● DROP DETECTED • AUTO-KICK"
+                          tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.neon_red))
+                      }
+                      EngineStatus.PAUSED -> {
+                          btnPower.setBackgroundResource(R.drawable.bg_power_ring_paused)
+                          tvStatusBadge.text = "● AUTO-PAUSED (OFFLINE)"
+                          tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.neon_cyan))
+                      }
+                  }
+
+                  tvPingValue.text = if (state.lastPingMs > 0) "${state.lastPingMs} ms" else "-- ms"
+                  tvAvgPing.text = if (state.avgPingMs > 0) "AVG ${state.avgPingMs}ms" else "AVG --"
+                  tvOkCount.text = state.okCount.toString()
+                  tvDropCount.text = state.dropCount.toString()
+                  tvUptime.text = formatUptime(state.uptimeSeconds)
+
+                  if (state.logs.isEmpty()) {
+                      tvLogConsole.text = "> Ready. Tap START BOOST to keep 4G active..."
+                      tvLogConsole.setTextColor(ContextCompat.getColor(this, R.color.text_muted))
+                  } else {
+                      val ssb = SpannableStringBuilder()
+                      state.logs.forEachIndexed { idx, entry ->
+                          val line = "[${entry.timestamp}] ${entry.message}" + if (idx < state.logs.lastIndex) "\n" else ""
+                          val start = ssb.length
+                          ssb.append(line)
+                          val colorRes = when (entry.status) {
+                              EngineStatus.FAST -> R.color.neon_green
+                              EngineStatus.SLOW -> R.color.neon_amber
+                              EngineStatus.DROP -> R.color.neon_red
+                              EngineStatus.PAUSED -> R.color.neon_cyan
+                              EngineStatus.CONNECTING -> R.color.neon_orange_bright
+                              EngineStatus.STOPPED -> R.color.text_secondary
+                          }
+                          ssb.setSpan(ForegroundColorSpan(ContextCompat.getColor(this, colorRes)), start, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                      }
+                      tvLogConsole.text = ssb
+                  }
+              }
+
+              private fun startPulse() {
+                  if (pulseAnimator?.isRunning == true) return
+                  pulseAnimator = ObjectAnimator.ofPropertyValuesHolder(
+                      btnPower,
+                      PropertyValuesHolder.ofFloat(View.SCALE_X, 1.0f, 1.045f),
+                      PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.0f, 1.045f)
+                  ).apply {
+                      duration = 950L
+                      repeatCount = ValueAnimator.INFINITE
+                      repeatMode = ValueAnimator.REVERSE
+                      start()
+                  }
+              }
+
+              private fun stopPulse() {
+                  pulseAnimator?.cancel()
+                  pulseAnimator = null
+                  btnPower.scaleX = 1.0f
+                  btnPower.scaleY = 1.0f
+              }
+
+              private fun formatUptime(totalSec: Long): String {
+                  val h = totalSec / 3600
+                  val m = (totalSec % 3600) / 60
+                  val s = totalSec % 60
+                  return String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+              }
+
+              override fun onDestroy() {
+                  stopPulse()
+                  super.onDestroy()
+              }
+          }
+          EOF
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
