@@ -1,16 +1,27 @@
-# HutchNetBoost
+# ⚡ HutchNetBoost v2.0 PRO
 
-Neon Hutch-themed Android Keep-Alive & Auto-Kick app designed to keep 4G/LTE mobile data and router connections active without dropping to idle.
+Cross-platform **4G/LTE Keep-Alive & Auto-Kick** utility suite (Android & Windows) built to prevent cellular idle-throttling and streaming lag on Sri Lankan mobile networks (optimized for Hutch `oneapp.hutch.lk`, with support for Mobitel, Dialog, Airtel, and Custom endpoints).
 
-## Features
-- **One-Tap Boost (Foreground Service):** Runs smoothly in the background with screen off and live status notification.
-- **Network Mode Selector:** Hutch (`oneapp.hutch.lk`), Mobitel, Dialog, Airtel, and Custom URL.
-- **Smart Auto-Kick Engine:** Detects FAST / SLOW / DROP states and triggers a 3-second wake-up burst on drops.
-- **Interval Control:** Selectable 5s, 10s, 15s, or 25s intervals.
-- **Smart Auto-Pause:** Automatically pauses when offline (no Wi-Fi or Mobile Data) to save battery.
-- **Live Neon Dashboard & Terminal Log:** Real-time ping (ms), OK/Drop counters, uptime timer, and color-coded logs.
+---
 
-## Build APK on GitHub
-1. Upload all files in this folder to a GitHub repository.
-2. Go to the **Actions** tab and wait ~3 minutes for `Build HutchNetBoost APK` to finish.
-3. Click the completed run and download **HutchNetBoost-APK** from Artifacts.
+## 📁 Repository Structure
+
+```text
+HutchNetBoost/
+├── android/                # Native Android App (Kotlin, Foreground Service, Coroutines, QS Tile)
+├── windows/                # Windows System Tray App (C# WinForms, PowerShell, Silent VBS)
+├── screenshots/            # App UI screenshots
+└── .github/workflows/      # GitHub Actions CI/CD workflow for automated Release APK builds
+```
+
+## 🚀 Key Engineering Features
+
+* **Parallel Dual-Probe Engine + Hard Watchdog (5.8s):** Runs target and internet latency probes concurrently with strict socket cancellation so stalled DNS lookups never freeze background loops.
+* **Pre-Emptive Anti-Lag Kick (>600ms):** Triggers parallel micro-bursts before full packet drops occur.
+* **Wi-Fi Low-Latency Lock & Auto-Recovery (Android):** Uses `WifiManager.WifiLock`, `WakeLock`, and `ConnectivityManager.NetworkCallback` to prevent background throttling during video playback.
+* **Native System Tray Experience (Windows):** Runs silently with zero CMD window, live color-coded tray status icon, DNS cache flush, and 1-click Router Admin Gateway shortcut.
+* **Automated CI/CD:** GitHub Actions compiles, shrinks (R8), signs, and packages the Android Release APK directly from `android/`.
+
+## 📦 Downloads
+
+Get the latest pre-built **Android APK** and **Windows Tray App** from the [Releases](../../releases) section.

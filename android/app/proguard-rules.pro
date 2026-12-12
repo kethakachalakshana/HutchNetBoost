@@ -1,0 +1,3 @@
+-keep class com.hutchnetboost.app.** { *; }
+-dontwarn android.net.**
+-dontwarn android.telephony.**
