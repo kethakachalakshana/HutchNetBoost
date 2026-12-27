@@ -37,6 +37,346 @@ namespace HutchNetBoostPC
         }
     }
 
+    // Floating Always-On-Top Circular Neon Kick Bubble for Windows Desktop
+    public class FloatingBubbleForm : Form
+    {
+        private readonly Color BgObsidian = Color.FromArgb(9, 10, 15);
+        private readonly Color NeonOrange = Color.FromArgb(255, 106, 0);
+        private readonly Color NeonAmber = Color.FromArgb(255, 208, 0);
+        private readonly Color NeonCyan = Color.FromArgb(0, 229, 255);
+        private readonly Color TextPrimary = Color.FromArgb(245, 247, 255);
+
+        private Color ringColor = Color.FromArgb(255, 106, 0);
+        private string badgeText = "";
+        private bool showPing = true;
+        private bool lockedPos = false;
+        private bool snapToEdge = true;
+        private bool autoDim = true;
+        private double baseOpacity = 0.88;
+        private float flashLevel = 0f;
+
+        private bool mouseIsDown = false;
+        private bool isDragging = false;
+        private Point dragStartScreen;
+        private Point formStartLoc;
+        private DateTime lastClickUtc = DateTime.MinValue;
+
+        private System.Windows.Forms.Timer dimTimer;
+        private System.Windows.Forms.Timer flashTimer;
+        private ContextMenuStrip bubbleMenu;
+        private ToolStripMenuItem menuLock;
+
+        public event Action KickRequested;
+        public event Action DashboardRequested;
+        public event Action<bool> LockChanged;
+        public event Action HideBubbleRequested;
+        public event Action<Point> PositionSaved;
+
+        public FloatingBubbleForm()
+        {
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.ShowInTaskbar = false;
+            this.TopMost = true;
+            this.StartPosition = FormStartPosition.Manual;
+            this.BackColor = BgObsidian;
+            this.DoubleBuffered = true;
+            this.Cursor = Cursors.Hand;
+
+            dimTimer = new System.Windows.Forms.Timer();
+            dimTimer.Interval = 4000;
+            dimTimer.Tick += delegate
+            {
+                dimTimer.Stop();
+                if (autoDim && this.Visible && !mouseIsDown)
+                {
+                    this.Opacity = Math.Max(0.20, baseOpacity * 0.45);
+                }
+            };
+
+            flashTimer = new System.Windows.Forms.Timer();
+            flashTimer.Interval = 30;
+            flashTimer.Tick += delegate
+            {
+                flashLevel -= 0.12f;
+                if (flashLevel <= 0f)
+                {
+                    flashLevel = 0f;
+                    flashTimer.Stop();
+                }
+                this.Invalidate();
+            };
+
+            bubbleMenu = new ContextMenuStrip();
+            bubbleMenu.BackColor = Color.FromArgb(19, 21, 32);
+            bubbleMenu.ForeColor = TextPrimary;
+            bubbleMenu.Items.Add(new ToolStripMenuItem("⚡ Kick Now (Instant Burst)", null, delegate
+            {
+                TriggerFlash();
+                if (KickRequested != null) KickRequested();
+            }));
+            bubbleMenu.Items.Add(new ToolStripMenuItem("Show / Hide Dashboard", null, delegate
+            {
+                if (DashboardRequested != null) DashboardRequested();
+            }));
+            menuLock = new ToolStripMenuItem("Lock Bubble Position", null, delegate
+            {
+                lockedPos = !lockedPos;
+                menuLock.Checked = lockedPos;
+                this.Invalidate();
+                if (LockChanged != null) LockChanged(lockedPos);
+            });
+            bubbleMenu.Items.Add(menuLock);
+            bubbleMenu.Items.Add(new ToolStripSeparator());
+            bubbleMenu.Items.Add(new ToolStripMenuItem("Hide Floating Bubble", null, delegate
+            {
+                if (HideBubbleRequested != null) HideBubbleRequested();
+            }));
+            this.ContextMenuStrip = bubbleMenu;
+
+            this.MouseDown += OnBubbleMouseDown;
+            this.MouseMove += OnBubbleMouseMove;
+            this.MouseUp += OnBubbleMouseUp;
+            this.MouseEnter += delegate { Brighten(); };
+            this.MouseLeave += delegate { ScheduleDim(); };
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= 0x80; // WS_EX_TOOLWINDOW (hide from Alt+Tab)
+                return cp;
+            }
+        }
+
+        public void ApplySettings(int sizePx, int opacityPct, bool showPingOpt, bool snapOpt, bool dimOpt, bool lockOpt)
+        {
+            showPing = showPingOpt;
+            snapToEdge = snapOpt;
+            autoDim = dimOpt;
+            lockedPos = lockOpt;
+            baseOpacity = Math.Max(0.25, Math.Min(1.0, opacityPct / 100.0));
+            if (menuLock != null) menuLock.Checked = lockedPos;
+
+            if (this.Width != sizePx || this.Height != sizePx)
+            {
+                this.Size = new Size(sizePx, sizePx);
+                using (GraphicsPath gp = new GraphicsPath())
+                {
+                    gp.AddEllipse(0, 0, sizePx, sizePx);
+                    this.Region = new Region(gp);
+                }
+                ClampToScreen();
+            }
+
+            Brighten();
+            ScheduleDim();
+            this.Invalidate();
+        }
+
+        public void SetInitialLocation(int x, int y)
+        {
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            if (x < 0 || y < 0)
+            {
+                this.Location = new Point(wa.Right - this.Width - 18, wa.Top + (int)(wa.Height * 0.35));
+            }
+            else
+            {
+                this.Location = new Point(x, y);
+            }
+            ClampToScreen();
+        }
+
+        public void UpdateTelemetry(Color statusColor, string text, bool pulse)
+        {
+            ringColor = statusColor;
+            badgeText = text;
+            if (pulse)
+            {
+                TriggerFlash();
+                Brighten();
+                ScheduleDim();
+            }
+            this.Invalidate();
+        }
+
+        public void TriggerFlash()
+        {
+            flashLevel = 1.0f;
+            flashTimer.Start();
+            this.Invalidate();
+        }
+
+        private void Brighten()
+        {
+            dimTimer.Stop();
+            this.Opacity = baseOpacity;
+        }
+
+        private void ScheduleDim()
+        {
+            dimTimer.Stop();
+            if (autoDim && this.Visible)
+            {
+                dimTimer.Start();
+            }
+        }
+
+        private void OnBubbleMouseDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            Brighten();
+            mouseIsDown = true;
+            isDragging = false;
+            dragStartScreen = Cursor.Position;
+            formStartLoc = this.Location;
+        }
+
+        private void OnBubbleMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!mouseIsDown) return;
+            Point cur = Cursor.Position;
+            int dx = cur.X - dragStartScreen.X;
+            int dy = cur.Y - dragStartScreen.Y;
+            if (!isDragging && (Math.Abs(dx) > 5 || Math.Abs(dy) > 5))
+            {
+                isDragging = true;
+            }
+            if (isDragging && !lockedPos)
+            {
+                this.Location = new Point(formStartLoc.X + dx, formStartLoc.Y + dy);
+                ClampToScreen();
+            }
+        }
+
+        private void OnBubbleMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            mouseIsDown = false;
+            if (isDragging)
+            {
+                if (!lockedPos)
+                {
+                    if (snapToEdge) SnapNow();
+                    if (PositionSaved != null) PositionSaved(this.Location);
+                }
+            }
+            else
+            {
+                DateTime now = DateTime.UtcNow;
+                if ((now - lastClickUtc).TotalMilliseconds <= 300)
+                {
+                    lastClickUtc = DateTime.MinValue;
+                    if (DashboardRequested != null) DashboardRequested();
+                }
+                else
+                {
+                    lastClickUtc = now;
+                    TriggerFlash();
+                    if (KickRequested != null) KickRequested();
+                }
+            }
+            ScheduleDim();
+        }
+
+        private void SnapNow()
+        {
+            Rectangle wa = Screen.FromControl(this).WorkingArea;
+            int margin = 10;
+            int centerX = this.Left + this.Width / 2;
+            int targetX = (centerX < wa.Left + wa.Width / 2) ? (wa.Left + margin) : (wa.Right - this.Width - margin);
+            this.Location = new Point(targetX, this.Top);
+            ClampToScreen();
+        }
+
+        public void ClampToScreen()
+        {
+            Rectangle wa = Screen.FromControl(this).WorkingArea;
+            int nx = Math.Max(wa.Left, Math.Min(wa.Right - this.Width, this.Left));
+            int ny = Math.Max(wa.Top, Math.Min(wa.Bottom - this.Height, this.Top));
+            this.Location = new Point(nx, ny);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(BgObsidian);
+
+            int s = Math.Min(this.Width, this.Height);
+            float pad = 3.0f;
+            float d = s - pad * 2;
+
+            if (flashLevel > 0.01f)
+            {
+                int alpha = Math.Min(255, Math.Max(0, (int)(135 * flashLevel)));
+                using (SolidBrush fb = new SolidBrush(Color.FromArgb(alpha, 255, 149, 0)))
+                {
+                    g.FillEllipse(fb, pad, pad, d, d);
+                }
+            }
+
+            using (Pen glow = new Pen(Color.FromArgb(95, ringColor), 5.0f))
+            {
+                g.DrawEllipse(glow, pad + 1f, pad + 1f, d - 2f, d - 2f);
+            }
+            using (Pen ring = new Pen(ringColor, 2.8f))
+            {
+                g.DrawEllipse(ring, pad, pad, d, d);
+            }
+
+            bool hasText = showPing && !string.IsNullOrEmpty(badgeText);
+            float cx = s * 0.5f;
+            float cy = hasText ? s * 0.39f : s * 0.50f;
+            float bs = hasText ? s * 0.42f : s * 0.54f;
+
+            PointF[] boltOuter = BuildBolt(cx, cy, bs);
+            PointF[] boltInner = BuildBolt(cx, cy, bs * 0.70f);
+            using (SolidBrush b1 = new SolidBrush(NeonOrange)) { g.FillPolygon(b1, boltOuter); }
+            using (SolidBrush b2 = new SolidBrush(NeonAmber)) { g.FillPolygon(b2, boltInner); }
+
+            if (hasText)
+            {
+                float fontSize = Math.Max(6.5f, s * 0.145f);
+                using (Font f = new Font("Consolas", fontSize, FontStyle.Bold))
+                using (SolidBrush tb = new SolidBrush(TextPrimary))
+                {
+                    StringFormat sf = new StringFormat();
+                    sf.Alignment = StringAlignment.Center;
+                    sf.LineAlignment = StringAlignment.Center;
+                    g.DrawString(badgeText, f, tb, new RectangleF(2, s * 0.62f, s - 4, s * 0.28f), sf);
+                }
+            }
+
+            if (lockedPos)
+            {
+                float dotR = Math.Max(3.5f, s * 0.08f);
+                float dx = cx + (d * 0.5f) * 0.65f - dotR;
+                float dy = (s * 0.5f) - (d * 0.5f) * 0.65f - dotR;
+                using (SolidBrush lb = new SolidBrush(NeonCyan))
+                {
+                    g.FillEllipse(lb, dx, dy, dotR * 2, dotR * 2);
+                }
+            }
+        }
+
+        private PointF[] BuildBolt(float cx, float cy, float s)
+        {
+            return new PointF[]
+            {
+                new PointF(cx + s * 0.08f, cy - s * 0.50f),
+                new PointF(cx - s * 0.34f, cy + s * 0.06f),
+                new PointF(cx - s * 0.03f, cy + s * 0.06f),
+                new PointF(cx - s * 0.14f, cy + s * 0.50f),
+                new PointF(cx + s * 0.34f, cy - s * 0.08f),
+                new PointF(cx + s * 0.03f, cy - s * 0.08f)
+            };
+        }
+    }
+
     public class MainForm : Form
     {
         [DllImport("user32.dll", SetLastError = true)]
@@ -52,6 +392,7 @@ namespace HutchNetBoostPC
         private const int HT_CAPTION = 0x2;
         private const int WATCHDOG_TIMEOUT_MS = 5800;
         private const int PREEMPTIVE_PING_MS = 600;
+        private const string HUTCH_TARGET_URL = "https://oneapp.hutch.lk";
 
         // Hutch Neon Dark Palette
         private readonly Color BgObsidian = Color.FromArgb(9, 10, 15);
@@ -68,10 +409,11 @@ namespace HutchNetBoostPC
         private readonly Color TextSecondary = Color.FromArgb(155, 163, 186);
         private readonly Color TextMuted = Color.FromArgb(100, 110, 138);
 
-        // Tray
+        // Tray & Floating Bubble
         private NotifyIcon trayIcon;
         private ContextMenuStrip trayMenu;
         private ToolStripMenuItem menuKickNow;
+        private ToolStripMenuItem menuFloatToggle;
         private ToolStripMenuItem menuToggle;
         private ToolStripMenuItem menuShowHide;
         private ToolStripMenuItem menuStartup;
@@ -81,45 +423,63 @@ namespace HutchNetBoostPC
         private Icon iconKick;
         private Icon iconDrop;
         private Icon iconPaused;
+        private FloatingBubbleForm floatingBubble;
 
-        // UI Controls
+        // Tabs & Log Overlay
+        private Button btnTabDash;
+        private Button btnTabBubble;
+        private Panel pnlDashTab;
+        private Panel pnlBubbleTab;
+        private Panel pnlLogOverlay;
+
+        // Dashboard Controls
         private Label lblNetSignal;
         private Button btnPower;
         private Button btnKickNow;
         private Label lblStatus;
-        private Label lblEndpoint;
         private Label lblPing;
         private Label lblAvg;
         private Label lblOk;
         private Label lblKicks;
         private Label lblDropsSub;
         private Label lblUptime;
+        private Panel pnlSparkline;
+        private Button btnQuickBubbleToggle;
+        private Button btnOpenLog;
         private RichTextBox rtbLog;
-        private TextBox txtCustomUrl;
+        private int logEntryCount = 0;
+
+        // Floating Bubble & Pro Controls
+        private CheckBox chkFloatEnabled;
+        private TrackBar trkFloatSize;
+        private Label lblFloatSizeVal;
+        private TrackBar trkFloatOpacity;
+        private Label lblFloatOpacityVal;
+        private CheckBox chkFloatShowPing;
+        private CheckBox chkFloatSnap;
+        private CheckBox chkFloatAutoDim;
+        private CheckBox chkFloatLock;
         private CheckBox chkPreEmptive;
         private CheckBox chkAutoPause;
         private CheckBox chkStartup;
-        private Button btnFlushDns;
-        private Button btnRouterUi;
 
-        private Dictionary<string, Button> targetButtons = new Dictionary<string, Button>();
         private Dictionary<int, Button> intervalButtons = new Dictionary<int, Button>();
 
-        private readonly Dictionary<string, string> presets = new Dictionary<string, string>()
-        {
-            { "Hutch", "https://oneapp.hutch.lk" },
-            { "Mobitel", "https://selfcare.mobitel.lk" },
-            { "Dialog", "https://www.dialog.lk" },
-            { "Airtel", "https://www.airtel.lk" },
-            { "Custom", "https://oneapp.hutch.lk" }
-        };
-
         // Settings & Runtime State
-        private string selectedTarget = "Hutch";
-        private string customUrl = "https://oneapp.hutch.lk";
         private int intervalSec = 10;
         private bool preEmptiveKick = true;
         private bool autoPause = true;
+
+        private bool floatEnabled = true;
+        private int floatSizePx = 58;
+        private int floatOpacityPct = 85;
+        private bool floatShowPing = true;
+        private bool floatSnapEdge = true;
+        private bool floatAutoDim = true;
+        private bool floatLocked = false;
+        private int floatPosX = -1;
+        private int floatPosY = -1;
+
         private volatile bool isRunning = false;
         private volatile bool isExiting = false;
 
@@ -138,6 +498,7 @@ namespace HutchNetBoostPC
         private int dropCount = 0;
         private long totalNetMs = 0;
         private long uptimeSec = 0;
+        private List<int> pingHistory = new List<int>();
         private string vbsPath;
         private string configPath;
 
@@ -152,6 +513,7 @@ namespace HutchNetBoostPC
             LoadConfig();
             CreateIcons();
             InitUI();
+            InitFloatingBubble();
             InitTray();
             PositionNearTray();
 
@@ -228,10 +590,7 @@ namespace HutchNetBoostPC
                     new PointF(22.0f, 14.5f),
                     new PointF(16.8f, 14.5f)
                 };
-                using (SolidBrush boltBrush = new SolidBrush(NeonOrange))
-                {
-                    g.FillPolygon(boltBrush, bolt);
-                }
+                using (SolidBrush boltBrush = new SolidBrush(NeonOrange)) { g.FillPolygon(boltBrush, bolt); }
                 PointF[] inner = new PointF[]
                 {
                     new PointF(17.0f, 9.0f),
@@ -241,10 +600,7 @@ namespace HutchNetBoostPC
                     new PointF(19.8f, 15.5f),
                     new PointF(16.2f, 15.5f)
                 };
-                using (SolidBrush innerBrush = new SolidBrush(NeonAmber))
-                {
-                    g.FillPolygon(innerBrush, inner);
-                }
+                using (SolidBrush innerBrush = new SolidBrush(NeonAmber)) { g.FillPolygon(innerBrush, inner); }
 
                 IntPtr hIcon = bmp.GetHicon();
                 Icon clone = (Icon)Icon.FromHandle(hIcon).Clone();
@@ -255,11 +611,11 @@ namespace HutchNetBoostPC
 
         private void InitUI()
         {
-            this.Text = "HutchNetBoost PC v2.0 PRO";
+            this.Text = "HutchNetBoost PC v2.1 PRO";
             this.Icon = iconIdle;
             this.FormBorderStyle = FormBorderStyle.None;
             this.StartPosition = FormStartPosition.Manual;
-            this.ClientSize = new Size(376, 634);
+            this.ClientSize = new Size(382, 534);
             this.BackColor = BgObsidian;
             this.ForeColor = TextPrimary;
             this.ShowInTaskbar = false;
@@ -276,7 +632,7 @@ namespace HutchNetBoostPC
 
             // Header (Draggable)
             Panel header = new Panel();
-            header.SetBounds(2, 2, 372, 50);
+            header.SetBounds(2, 2, 378, 48);
             header.BackColor = BgCardDark;
             header.MouseDown += DragForm_MouseDown;
             this.Controls.Add(header);
@@ -285,17 +641,17 @@ namespace HutchNetBoostPC
             lblTitle.Text = "HUTCHNETBOOST";
             lblTitle.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold);
             lblTitle.ForeColor = NeonOrange;
-            lblTitle.SetBounds(14, 6, 155, 21);
+            lblTitle.SetBounds(14, 5, 155, 21);
             lblTitle.MouseDown += DragForm_MouseDown;
             header.Controls.Add(lblTitle);
 
             Label lblVer = new Label();
-            lblVer.Text = "v2.0 PRO";
+            lblVer.Text = "v2.1 PRO";
             lblVer.Font = new Font("Segoe UI", 7.3f, FontStyle.Bold);
             lblVer.ForeColor = NeonOrangeBright;
             lblVer.BackColor = Color.FromArgb(28, 31, 46);
             lblVer.TextAlign = ContentAlignment.MiddleCenter;
-            lblVer.SetBounds(172, 9, 58, 17);
+            lblVer.SetBounds(172, 8, 58, 17);
             lblVer.MouseDown += DragForm_MouseDown;
             header.Controls.Add(lblVer);
 
@@ -303,21 +659,129 @@ namespace HutchNetBoostPC
             lblNetSignal.Text = "NET: CHECKING...";
             lblNetSignal.Font = new Font("Segoe UI", 7.6f, FontStyle.Bold);
             lblNetSignal.ForeColor = NeonCyan;
-            lblNetSignal.SetBounds(15, 29, 275, 15);
+            lblNetSignal.SetBounds(15, 28, 280, 15);
             lblNetSignal.MouseDown += DragForm_MouseDown;
             header.Controls.Add(lblNetSignal);
 
-            Button btnMin = MakeHeaderBtn("—", 302, TextSecondary);
+            Button btnMin = MakeHeaderBtn("—", 308, TextSecondary);
             btnMin.Click += delegate { HideToTray(); };
             header.Controls.Add(btnMin);
 
-            Button btnClose = MakeHeaderBtn("×", 336, NeonRed);
+            Button btnClose = MakeHeaderBtn("×", 342, NeonRed);
             btnClose.Click += delegate { ExitApp(); };
             header.Controls.Add(btnClose);
 
-            // Power Button + Instant Kick Button Row
+            // Neon 2-Tab Navigation Bar
+            btnTabDash = new Button();
+            btnTabDash.Text = "⚡ DASHBOARD";
+            btnTabDash.SetBounds(14, 56, 174, 28);
+            btnTabDash.FlatStyle = FlatStyle.Flat;
+            btnTabDash.FlatAppearance.BorderSize = 1;
+            btnTabDash.Font = new Font("Segoe UI", 8.2f, FontStyle.Bold);
+            btnTabDash.Cursor = Cursors.Hand;
+            btnTabDash.Click += delegate { SwitchTab(0); };
+            this.Controls.Add(btnTabDash);
+
+            btnTabBubble = new Button();
+            btnTabBubble.Text = "◎ FLOATING BUBBLE & PRO";
+            btnTabBubble.SetBounds(194, 56, 174, 28);
+            btnTabBubble.FlatStyle = FlatStyle.Flat;
+            btnTabBubble.FlatAppearance.BorderSize = 1;
+            btnTabBubble.Font = new Font("Segoe UI", 8.2f, FontStyle.Bold);
+            btnTabBubble.Cursor = Cursors.Hand;
+            btnTabBubble.Click += delegate { SwitchTab(1); };
+            this.Controls.Add(btnTabBubble);
+
+            // Tab Panels
+            pnlDashTab = new Panel();
+            pnlDashTab.SetBounds(2, 88, 378, 442);
+            pnlDashTab.BackColor = BgObsidian;
+            this.Controls.Add(pnlDashTab);
+
+            pnlBubbleTab = new Panel();
+            pnlBubbleTab.SetBounds(2, 88, 378, 442);
+            pnlBubbleTab.BackColor = BgObsidian;
+            pnlBubbleTab.Visible = false;
+            this.Controls.Add(pnlBubbleTab);
+
+            // Collapsible Telemetry Log Overlay Drawer (Hidden by Default)
+            BuildLogOverlayPanel();
+            BuildDashboardTab();
+            BuildBubbleAndProTab();
+            SwitchTab(0);
+            RefreshIntervalUI();
+        }
+
+        private void BuildLogOverlayPanel()
+        {
+            pnlLogOverlay = new Panel();
+            pnlLogOverlay.SetBounds(12, 56, 358, 466);
+            pnlLogOverlay.BackColor = BgCardDark;
+            pnlLogOverlay.Visible = false;
+            pnlLogOverlay.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen pen = new Pen(NeonOrange, 1.5f))
+                {
+                    e.Graphics.DrawRectangle(pen, 0, 0, pnlLogOverlay.Width - 1, pnlLogOverlay.Height - 1);
+                }
+            };
+            this.Controls.Add(pnlLogOverlay);
+
+            Label lblLogTitle = new Label();
+            lblLogTitle.Text = ">_ LIVE TELEMETRY LOG";
+            lblLogTitle.Font = new Font("Consolas", 9f, FontStyle.Bold);
+            lblLogTitle.ForeColor = NeonOrange;
+            lblLogTitle.SetBounds(12, 11, 200, 18);
+            pnlLogOverlay.Controls.Add(lblLogTitle);
+
+            Button btnClear = new Button();
+            btnClear.Text = "CLEAR";
+            btnClear.SetBounds(246, 7, 58, 25);
+            btnClear.FlatStyle = FlatStyle.Flat;
+            btnClear.FlatAppearance.BorderSize = 1;
+            btnClear.FlatAppearance.BorderColor = BorderSubtle;
+            btnClear.BackColor = Color.FromArgb(26, 29, 43);
+            btnClear.ForeColor = TextSecondary;
+            btnClear.Font = new Font("Segoe UI", 7.6f, FontStyle.Bold);
+            btnClear.Cursor = Cursors.Hand;
+            btnClear.Click += delegate
+            {
+                rtbLog.Clear();
+                logEntryCount = 0;
+                UpdateLogButtonLabel();
+            };
+            pnlLogOverlay.Controls.Add(btnClear);
+
+            Button btnCloseLog = new Button();
+            btnCloseLog.Text = "×";
+            btnCloseLog.SetBounds(310, 7, 36, 25);
+            btnCloseLog.FlatStyle = FlatStyle.Flat;
+            btnCloseLog.FlatAppearance.BorderSize = 1;
+            btnCloseLog.FlatAppearance.BorderColor = BorderSubtle;
+            btnCloseLog.BackColor = Color.FromArgb(32, 20, 26);
+            btnCloseLog.ForeColor = TextPrimary;
+            btnCloseLog.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            btnCloseLog.Cursor = Cursors.Hand;
+            btnCloseLog.Click += delegate { pnlLogOverlay.Visible = false; };
+            pnlLogOverlay.Controls.Add(btnCloseLog);
+
+            rtbLog = new RichTextBox();
+            rtbLog.SetBounds(10, 40, 338, 416);
+            rtbLog.BackColor = BgObsidian;
+            rtbLog.ForeColor = TextMuted;
+            rtbLog.BorderStyle = BorderStyle.FixedSingle;
+            rtbLog.Font = new Font("Consolas", 8f);
+            rtbLog.ReadOnly = true;
+            rtbLog.WordWrap = false;
+            rtbLog.ScrollBars = RichTextBoxScrollBars.Vertical;
+            pnlLogOverlay.Controls.Add(rtbLog);
+        }
+
+        private void BuildDashboardTab()
+        {
+            // Power + Instant Kick Row
             btnPower = new Button();
-            btnPower.SetBounds(16, 62, 224, 44);
+            btnPower.SetBounds(12, 4, 232, 44);
             btnPower.FlatStyle = FlatStyle.Flat;
             btnPower.FlatAppearance.BorderSize = 2;
             btnPower.FlatAppearance.BorderColor = NeonOrange;
@@ -327,10 +791,10 @@ namespace HutchNetBoostPC
             btnPower.Text = "START BOOST";
             btnPower.Cursor = Cursors.Hand;
             btnPower.Click += delegate { ToggleBoost(); };
-            this.Controls.Add(btnPower);
+            pnlDashTab.Controls.Add(btnPower);
 
             btnKickNow = new Button();
-            btnKickNow.SetBounds(248, 62, 112, 44);
+            btnKickNow.SetBounds(250, 4, 114, 44);
             btnKickNow.FlatStyle = FlatStyle.Flat;
             btnKickNow.FlatAppearance.BorderSize = 2;
             btnKickNow.FlatAppearance.BorderColor = NeonOrangeBright;
@@ -340,112 +804,74 @@ namespace HutchNetBoostPC
             btnKickNow.Text = "⚡ KICK NOW";
             btnKickNow.Cursor = Cursors.Hand;
             btnKickNow.Click += delegate { TriggerManualKick(); };
-            this.Controls.Add(btnKickNow);
+            pnlDashTab.Controls.Add(btnKickNow);
 
             lblStatus = new Label();
-            lblStatus.SetBounds(16, 112, 344, 19);
+            lblStatus.SetBounds(12, 54, 352, 18);
             lblStatus.TextAlign = ContentAlignment.MiddleCenter;
             lblStatus.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
             lblStatus.ForeColor = TextSecondary;
             lblStatus.Text = "● IDLE / READY";
-            this.Controls.Add(lblStatus);
-
-            lblEndpoint = new Label();
-            lblEndpoint.SetBounds(16, 131, 344, 15);
-            lblEndpoint.TextAlign = ContentAlignment.MiddleCenter;
-            lblEndpoint.Font = new Font("Segoe UI", 7.6f);
-            lblEndpoint.ForeColor = TextMuted;
-            this.Controls.Add(lblEndpoint);
+            pnlDashTab.Controls.Add(lblStatus);
 
             // 4 Stat Cards
-            int cardY = 152;
-            lblPing = AddStatCard("PING", "-- ms", NeonOrangeBright, 16, cardY, 84, out lblAvg);
+            int cardY = 78;
+            lblPing = AddStatCard(pnlDashTab, "PING", "-- ms", NeonOrangeBright, 12, cardY, 88, out lblAvg);
             lblAvg.Text = "AVG --";
 
-            Label dummy1;
-            lblOk = AddStatCard("OK", "0", NeonGreen, 105, cardY, 74, out dummy1);
-            dummy1.Text = "HITS";
+            Label d1;
+            lblOk = AddStatCard(pnlDashTab, "OK", "0", NeonGreen, 105, cardY, 74, out d1);
+            d1.Text = "HITS";
 
-            lblKicks = AddStatCard("KICKS", "0", NeonRed, 184, cardY, 74, out lblDropsSub);
+            lblKicks = AddStatCard(pnlDashTab, "KICKS", "0", NeonRed, 184, cardY, 74, out lblDropsSub);
             lblDropsSub.Text = "0 DRP";
 
-            Label dummy3;
-            lblUptime = AddStatCard("UPTIME", "00:00:00", NeonCyan, 263, cardY, 97, out dummy3);
+            Label d3;
+            lblUptime = AddStatCard(pnlDashTab, "UPTIME", "00:00:00", NeonCyan, 263, cardY, 101, out d3);
             lblUptime.Font = new Font("Consolas", 10.5f, FontStyle.Bold);
-            dummy3.Text = "ACTIVE";
+            d3.Text = "ACTIVE";
 
-            // Network Target Card
-            Panel targetCard = MakeCard(16, 220, 344, 90);
-            this.Controls.Add(targetCard);
+            // Live Latency Sparkline Card
+            Panel sparkCard = MakeCard(12, 148, 352, 96);
+            sparkCard.BackColor = BgCardDark;
+            pnlDashTab.Controls.Add(sparkCard);
 
-            Label lblTargetHead = new Label();
-            lblTargetHead.Text = "NETWORK TARGET";
-            lblTargetHead.Font = new Font("Segoe UI", 7.6f, FontStyle.Bold);
-            lblTargetHead.ForeColor = NeonOrange;
-            lblTargetHead.SetBounds(10, 6, 160, 15);
-            targetCard.Controls.Add(lblTargetHead);
+            Label lblSparkHead = new Label();
+            lblSparkHead.Text = "LIVE LATENCY WAVEFORM";
+            lblSparkHead.Font = new Font("Segoe UI", 7.6f, FontStyle.Bold);
+            lblSparkHead.ForeColor = NeonOrange;
+            lblSparkHead.SetBounds(10, 6, 200, 15);
+            sparkCard.Controls.Add(lblSparkHead);
 
-            string[] names = new string[] { "Hutch", "Mobitel", "Dialog", "Airtel", "Custom" };
-            int bx = 10;
-            for (int i = 0; i < names.Length; i++)
-            {
-                string tName = names[i];
-                Button b = new Button();
-                b.Text = tName;
-                b.SetBounds(bx, 25, 62, 26);
-                b.FlatStyle = FlatStyle.Flat;
-                b.FlatAppearance.BorderSize = 1;
-                b.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
-                b.Cursor = Cursors.Hand;
-                b.Click += delegate
-                {
-                    selectedTarget = tName;
-                    RefreshTargetUI();
-                    SaveConfig();
-                };
-                targetButtons[tName] = b;
-                targetCard.Controls.Add(b);
-                bx += 65;
-            }
+            pnlSparkline = new Panel();
+            pnlSparkline.SetBounds(8, 24, 336, 66);
+            pnlSparkline.BackColor = BgCardDark;
+            pnlSparkline.Paint += PaintSparkline;
+            sparkCard.Controls.Add(pnlSparkline);
 
-            txtCustomUrl = new TextBox();
-            txtCustomUrl.SetBounds(10, 57, 324, 22);
-            txtCustomUrl.BackColor = BgCardDark;
-            txtCustomUrl.ForeColor = TextPrimary;
-            txtCustomUrl.BorderStyle = BorderStyle.FixedSingle;
-            txtCustomUrl.Font = new Font("Consolas", 8.5f);
-            txtCustomUrl.Text = customUrl;
-            txtCustomUrl.TextChanged += delegate
-            {
-                customUrl = txtCustomUrl.Text.Trim();
-                UpdateEndpointLabel();
-                SaveConfig();
-            };
-            targetCard.Controls.Add(txtCustomUrl);
-
-            // Engine Interval & Pro Controls Card
-            Panel intCard = MakeCard(16, 318, 344, 152);
-            this.Controls.Add(intCard);
+            // Interval Card (3s Game, 5s Max, 10s, 20s Eco)
+            Panel intCard = MakeCard(12, 254, 352, 58);
+            pnlDashTab.Controls.Add(intCard);
 
             Label lblIntHead = new Label();
-            lblIntHead.Text = "ENGINE INTERVAL & PRO CONTROLS";
-            lblIntHead.Font = new Font("Segoe UI", 7.6f, FontStyle.Bold);
+            lblIntHead.Text = "PULSE INTERVAL";
+            lblIntHead.Font = new Font("Segoe UI", 7.5f, FontStyle.Bold);
             lblIntHead.ForeColor = NeonOrange;
-            lblIntHead.SetBounds(10, 6, 240, 15);
+            lblIntHead.SetBounds(10, 6, 160, 14);
             intCard.Controls.Add(lblIntHead);
 
-            int[] ints = new int[] { 5, 10, 15, 25 };
-            string[] intLabels = new string[] { "5s (Max)", "10s ★", "15s", "25s (Eco)" };
+            int[] ints = new int[] { 3, 5, 10, 20 };
+            string[] intLabels = new string[] { "3s (Game)", "5s (Max)", "10s ★", "20s (Eco)" };
             int ix = 10;
             for (int i = 0; i < ints.Length; i++)
             {
                 int secVal = ints[i];
                 Button b = new Button();
                 b.Text = intLabels[i];
-                b.SetBounds(ix, 25, 78, 26);
+                b.SetBounds(ix, 24, 80, 26);
                 b.FlatStyle = FlatStyle.Flat;
                 b.FlatAppearance.BorderSize = 1;
-                b.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
+                b.Font = new Font("Segoe UI", 7.8f, FontStyle.Bold);
                 b.Cursor = Cursors.Hand;
                 b.Click += delegate
                 {
@@ -455,110 +881,465 @@ namespace HutchNetBoostPC
                 };
                 intervalButtons[secVal] = b;
                 intCard.Controls.Add(b);
-                ix += 82;
+                ix += 84;
             }
+
+            // Quick Floating Bubble Strip
+            Panel bubbleStrip = MakeCard(12, 322, 352, 46);
+            pnlDashTab.Controls.Add(bubbleStrip);
+
+            Label lblQuickB = new Label();
+            lblQuickB.Text = "FLOATING KICK BUBBLE";
+            lblQuickB.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
+            lblQuickB.ForeColor = TextPrimary;
+            lblQuickB.SetBounds(12, 14, 155, 18);
+            bubbleStrip.Controls.Add(lblQuickB);
+
+            btnQuickBubbleToggle = new Button();
+            btnQuickBubbleToggle.SetBounds(172, 9, 78, 28);
+            btnQuickBubbleToggle.FlatStyle = FlatStyle.Flat;
+            btnQuickBubbleToggle.FlatAppearance.BorderSize = 1;
+            btnQuickBubbleToggle.Font = new Font("Segoe UI", 7.8f, FontStyle.Bold);
+            btnQuickBubbleToggle.Cursor = Cursors.Hand;
+            btnQuickBubbleToggle.Click += delegate
+            {
+                floatEnabled = !floatEnabled;
+                if (chkFloatEnabled != null) chkFloatEnabled.Checked = floatEnabled;
+                SyncFloatingBubble();
+                SaveConfig();
+            };
+            bubbleStrip.Controls.Add(btnQuickBubbleToggle);
+
+            Button btnCfgBubble = new Button();
+            btnCfgBubble.Text = "Customize →";
+            btnCfgBubble.SetBounds(256, 9, 86, 28);
+            btnCfgBubble.FlatStyle = FlatStyle.Flat;
+            btnCfgBubble.FlatAppearance.BorderSize = 1;
+            btnCfgBubble.FlatAppearance.BorderColor = BorderSubtle;
+            btnCfgBubble.BackColor = Color.FromArgb(26, 29, 43);
+            btnCfgBubble.ForeColor = NeonOrangeBright;
+            btnCfgBubble.Font = new Font("Segoe UI", 7.8f, FontStyle.Bold);
+            btnCfgBubble.Cursor = Cursors.Hand;
+            btnCfgBubble.Click += delegate { SwitchTab(1); };
+            bubbleStrip.Controls.Add(btnCfgBubble);
+
+            // Compact Live Telemetry Log Drawer Button (Hidden Log by Default)
+            btnOpenLog = new Button();
+            btnOpenLog.SetBounds(12, 378, 352, 40);
+            btnOpenLog.FlatStyle = FlatStyle.Flat;
+            btnOpenLog.FlatAppearance.BorderSize = 1;
+            btnOpenLog.FlatAppearance.BorderColor = Color.FromArgb(75, 255, 106, 0);
+            btnOpenLog.BackColor = BgCardDark;
+            btnOpenLog.ForeColor = TextPrimary;
+            btnOpenLog.Font = new Font("Consolas", 8.8f, FontStyle.Bold);
+            btnOpenLog.TextAlign = ContentAlignment.MiddleCenter;
+            btnOpenLog.Cursor = Cursors.Hand;
+            btnOpenLog.Click += delegate
+            {
+                pnlLogOverlay.BringToFront();
+                pnlLogOverlay.Visible = true;
+            };
+            pnlDashTab.Controls.Add(btnOpenLog);
+            UpdateLogButtonLabel();
+
+            Label lblFoot = new Label();
+            lblFoot.Text = "Hutch 4G Anti-Lag Engine • Parallel Dual-Probe Watchdog";
+            lblFoot.Font = new Font("Segoe UI", 7.1f);
+            lblFoot.ForeColor = TextMuted;
+            lblFoot.TextAlign = ContentAlignment.MiddleCenter;
+            lblFoot.SetBounds(12, 422, 352, 15);
+            pnlDashTab.Controls.Add(lblFoot);
+        }
+
+        private void BuildBubbleAndProTab()
+        {
+            // Floating Screen Kick Bubble Card
+            Panel bubbleCard = MakeCard(12, 4, 352, 248);
+            pnlBubbleTab.Controls.Add(bubbleCard);
+
+            Label lblBHead = new Label();
+            lblBHead.Text = "FLOATING ON-SCREEN KICK BUBBLE";
+            lblBHead.Font = new Font("Segoe UI", 8.1f, FontStyle.Bold);
+            lblBHead.ForeColor = NeonOrange;
+            lblBHead.SetBounds(12, 7, 280, 15);
+            bubbleCard.Controls.Add(lblBHead);
+
+            chkFloatEnabled = new CheckBox();
+            chkFloatEnabled.Text = "Show Floating Kick Bubble Over All Windows";
+            chkFloatEnabled.ForeColor = TextPrimary;
+            chkFloatEnabled.Font = new Font("Segoe UI", 8.4f, FontStyle.Bold);
+            chkFloatEnabled.SetBounds(12, 26, 326, 20);
+            chkFloatEnabled.Checked = floatEnabled;
+            chkFloatEnabled.CheckedChanged += delegate
+            {
+                floatEnabled = chkFloatEnabled.Checked;
+                SyncFloatingBubble();
+                SaveConfig();
+            };
+            bubbleCard.Controls.Add(chkFloatEnabled);
+
+            Label lblGestures = new Label();
+            lblGestures.Text = "Click: Kick  •  Drag: Move  •  Double-Click: Dashboard  •  Right-Click: Menu";
+            lblGestures.Font = new Font("Segoe UI", 7.0f);
+            lblGestures.ForeColor = TextMuted;
+            lblGestures.SetBounds(12, 47, 332, 14);
+            bubbleCard.Controls.Add(lblGestures);
+
+            // Size TrackBar
+            Label lblSizeTitle = new Label();
+            lblSizeTitle.Text = "Bubble Size";
+            lblSizeTitle.Font = new Font("Segoe UI", 8.1f, FontStyle.Bold);
+            lblSizeTitle.ForeColor = TextPrimary;
+            lblSizeTitle.SetBounds(12, 67, 160, 15);
+            bubbleCard.Controls.Add(lblSizeTitle);
+
+            lblFloatSizeVal = new Label();
+            lblFloatSizeVal.Text = floatSizePx + " px";
+            lblFloatSizeVal.Font = new Font("Segoe UI", 8.1f, FontStyle.Bold);
+            lblFloatSizeVal.ForeColor = NeonOrangeBright;
+            lblFloatSizeVal.TextAlign = ContentAlignment.MiddleRight;
+            lblFloatSizeVal.SetBounds(260, 67, 80, 15);
+            bubbleCard.Controls.Add(lblFloatSizeVal);
+
+            trkFloatSize = new TrackBar();
+            trkFloatSize.Minimum = 44;
+            trkFloatSize.Maximum = 84;
+            trkFloatSize.Value = Math.Max(44, Math.Min(84, floatSizePx));
+            trkFloatSize.TickStyle = TickStyle.None;
+            trkFloatSize.BackColor = BgCard;
+            trkFloatSize.SetBounds(10, 83, 332, 24);
+            trkFloatSize.Scroll += delegate
+            {
+                floatSizePx = trkFloatSize.Value;
+                lblFloatSizeVal.Text = floatSizePx + " px";
+                SyncFloatingBubble();
+                SaveConfig();
+            };
+            bubbleCard.Controls.Add(trkFloatSize);
+
+            // Opacity TrackBar
+            Label lblOpTitle = new Label();
+            lblOpTitle.Text = "Bubble Opacity";
+            lblOpTitle.Font = new Font("Segoe UI", 8.1f, FontStyle.Bold);
+            lblOpTitle.ForeColor = TextPrimary;
+            lblOpTitle.SetBounds(12, 111, 160, 15);
+            bubbleCard.Controls.Add(lblOpTitle);
+
+            lblFloatOpacityVal = new Label();
+            lblFloatOpacityVal.Text = floatOpacityPct + "%";
+            lblFloatOpacityVal.Font = new Font("Segoe UI", 8.1f, FontStyle.Bold);
+            lblFloatOpacityVal.ForeColor = NeonOrangeBright;
+            lblFloatOpacityVal.TextAlign = ContentAlignment.MiddleRight;
+            lblFloatOpacityVal.SetBounds(260, 111, 80, 15);
+            bubbleCard.Controls.Add(lblFloatOpacityVal);
+
+            trkFloatOpacity = new TrackBar();
+            trkFloatOpacity.Minimum = 25;
+            trkFloatOpacity.Maximum = 100;
+            trkFloatOpacity.Value = Math.Max(25, Math.Min(100, floatOpacityPct));
+            trkFloatOpacity.TickStyle = TickStyle.None;
+            trkFloatOpacity.BackColor = BgCard;
+            trkFloatOpacity.SetBounds(10, 127, 332, 24);
+            trkFloatOpacity.Scroll += delegate
+            {
+                floatOpacityPct = trkFloatOpacity.Value;
+                lblFloatOpacityVal.Text = floatOpacityPct + "%";
+                SyncFloatingBubble();
+                SaveConfig();
+            };
+            bubbleCard.Controls.Add(trkFloatOpacity);
+
+            // 2x2 Grid of Bubble Smart Toggles
+            chkFloatShowPing = new CheckBox();
+            chkFloatShowPing.Text = "Show Live Ping (ms)";
+            chkFloatShowPing.ForeColor = TextSecondary;
+            chkFloatShowPing.Font = new Font("Segoe UI", 8.0f);
+            chkFloatShowPing.SetBounds(12, 157, 162, 20);
+            chkFloatShowPing.Checked = floatShowPing;
+            chkFloatShowPing.CheckedChanged += delegate { floatShowPing = chkFloatShowPing.Checked; SyncFloatingBubble(); SaveConfig(); };
+            bubbleCard.Controls.Add(chkFloatShowPing);
+
+            chkFloatSnap = new CheckBox();
+            chkFloatSnap.Text = "Auto-Snap to Edge";
+            chkFloatSnap.ForeColor = TextSecondary;
+            chkFloatSnap.Font = new Font("Segoe UI", 8.0f);
+            chkFloatSnap.SetBounds(178, 157, 162, 20);
+            chkFloatSnap.Checked = floatSnapEdge;
+            chkFloatSnap.CheckedChanged += delegate { floatSnapEdge = chkFloatSnap.Checked; SyncFloatingBubble(); SaveConfig(); };
+            bubbleCard.Controls.Add(chkFloatSnap);
+
+            chkFloatAutoDim = new CheckBox();
+            chkFloatAutoDim.Text = "Auto-Dim Stealth";
+            chkFloatAutoDim.ForeColor = TextSecondary;
+            chkFloatAutoDim.Font = new Font("Segoe UI", 8.0f);
+            chkFloatAutoDim.SetBounds(12, 181, 162, 20);
+            chkFloatAutoDim.Checked = floatAutoDim;
+            chkFloatAutoDim.CheckedChanged += delegate { floatAutoDim = chkFloatAutoDim.Checked; SyncFloatingBubble(); SaveConfig(); };
+            bubbleCard.Controls.Add(chkFloatAutoDim);
+
+            chkFloatLock = new CheckBox();
+            chkFloatLock.Text = "Lock Position";
+            chkFloatLock.ForeColor = TextSecondary;
+            chkFloatLock.Font = new Font("Segoe UI", 8.0f);
+            chkFloatLock.SetBounds(178, 181, 162, 20);
+            chkFloatLock.Checked = floatLocked;
+            chkFloatLock.CheckedChanged += delegate { floatLocked = chkFloatLock.Checked; SyncFloatingBubble(); SaveConfig(); };
+            bubbleCard.Controls.Add(chkFloatLock);
+
+            Button btnResetPos = new Button();
+            btnResetPos.Text = "↺ Reset Bubble Position to Screen Edge";
+            btnResetPos.SetBounds(12, 210, 328, 28);
+            btnResetPos.FlatStyle = FlatStyle.Flat;
+            btnResetPos.FlatAppearance.BorderSize = 1;
+            btnResetPos.FlatAppearance.BorderColor = BorderSubtle;
+            btnResetPos.BackColor = Color.FromArgb(26, 29, 43);
+            btnResetPos.ForeColor = TextSecondary;
+            btnResetPos.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
+            btnResetPos.Cursor = Cursors.Hand;
+            btnResetPos.Click += delegate
+            {
+                floatPosX = -1;
+                floatPosY = -1;
+                if (floatingBubble != null) floatingBubble.SetInitialLocation(-1, -1);
+                SaveConfig();
+            };
+            bubbleCard.Controls.Add(btnResetPos);
+
+            // Engine & PC Pro Tools Card
+            Panel proCard = MakeCard(12, 260, 352, 174);
+            pnlBubbleTab.Controls.Add(proCard);
+
+            Label lblProHead = new Label();
+            lblProHead.Text = "ENGINE OPTIONS & WINDOWS PRO TOOLS";
+            lblProHead.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
+            lblProHead.ForeColor = NeonOrange;
+            lblProHead.SetBounds(12, 8, 280, 15);
+            proCard.Controls.Add(lblProHead);
 
             chkPreEmptive = new CheckBox();
             chkPreEmptive.Text = "Pre-Emptive Anti-Lag Kick (Ping > 600ms)";
             chkPreEmptive.ForeColor = TextPrimary;
-            chkPreEmptive.Font = new Font("Segoe UI", 8.2f, FontStyle.Bold);
-            chkPreEmptive.SetBounds(10, 57, 320, 20);
+            chkPreEmptive.Font = new Font("Segoe UI", 8.3f, FontStyle.Bold);
+            chkPreEmptive.SetBounds(12, 30, 326, 21);
             chkPreEmptive.Checked = preEmptiveKick;
-            chkPreEmptive.CheckedChanged += delegate
-            {
-                preEmptiveKick = chkPreEmptive.Checked;
-                SaveConfig();
-            };
-            intCard.Controls.Add(chkPreEmptive);
+            chkPreEmptive.CheckedChanged += delegate { preEmptiveKick = chkPreEmptive.Checked; SaveConfig(); };
+            proCard.Controls.Add(chkPreEmptive);
 
             chkAutoPause = new CheckBox();
-            chkAutoPause.Text = "Smart Auto-Pause";
+            chkAutoPause.Text = "Smart Auto-Pause When Offline";
             chkAutoPause.ForeColor = TextSecondary;
-            chkAutoPause.Font = new Font("Segoe UI", 8f);
-            chkAutoPause.SetBounds(10, 81, 152, 20);
+            chkAutoPause.Font = new Font("Segoe UI", 8.2f);
+            chkAutoPause.SetBounds(12, 54, 326, 21);
             chkAutoPause.Checked = autoPause;
-            chkAutoPause.CheckedChanged += delegate
-            {
-                autoPause = chkAutoPause.Checked;
-                SaveConfig();
-            };
-            intCard.Controls.Add(chkAutoPause);
+            chkAutoPause.CheckedChanged += delegate { autoPause = chkAutoPause.Checked; SaveConfig(); };
+            proCard.Controls.Add(chkAutoPause);
 
             chkStartup = new CheckBox();
-            chkStartup.Text = "Start with Windows";
+            chkStartup.Text = "Start Automatically with Windows";
             chkStartup.ForeColor = TextSecondary;
-            chkStartup.Font = new Font("Segoe UI", 8f);
-            chkStartup.SetBounds(172, 81, 160, 20);
+            chkStartup.Font = new Font("Segoe UI", 8.2f);
+            chkStartup.SetBounds(12, 78, 326, 21);
             chkStartup.Checked = IsStartupEnabled();
             chkStartup.CheckedChanged += delegate
             {
                 SetStartupEnabled(chkStartup.Checked);
                 if (menuStartup != null) menuStartup.Checked = chkStartup.Checked;
             };
-            intCard.Controls.Add(chkStartup);
+            proCard.Controls.Add(chkStartup);
 
-            // Pro Shortcut Buttons
-            btnFlushDns = new Button();
+            Button btnFlushDns = new Button();
             btnFlushDns.Text = "↻ Flush DNS Cache";
-            btnFlushDns.SetBounds(10, 110, 158, 30);
+            btnFlushDns.SetBounds(12, 114, 160, 38);
             btnFlushDns.FlatStyle = FlatStyle.Flat;
             btnFlushDns.FlatAppearance.BorderSize = 1;
             btnFlushDns.FlatAppearance.BorderColor = BorderSubtle;
             btnFlushDns.BackColor = Color.FromArgb(26, 29, 43);
             btnFlushDns.ForeColor = NeonOrangeBright;
-            btnFlushDns.Font = new Font("Segoe UI", 8.2f, FontStyle.Bold);
+            btnFlushDns.Font = new Font("Segoe UI", 8.4f, FontStyle.Bold);
             btnFlushDns.Cursor = Cursors.Hand;
             btnFlushDns.Click += delegate { FlushDnsCache(); };
-            intCard.Controls.Add(btnFlushDns);
+            proCard.Controls.Add(btnFlushDns);
 
-            btnRouterUi = new Button();
+            Button btnRouterUi = new Button();
             btnRouterUi.Text = "● Open Router UI";
-            btnRouterUi.SetBounds(176, 110, 158, 30);
+            btnRouterUi.SetBounds(180, 114, 160, 38);
             btnRouterUi.FlatStyle = FlatStyle.Flat;
             btnRouterUi.FlatAppearance.BorderSize = 1;
             btnRouterUi.FlatAppearance.BorderColor = BorderSubtle;
             btnRouterUi.BackColor = Color.FromArgb(26, 29, 43);
             btnRouterUi.ForeColor = NeonCyan;
-            btnRouterUi.Font = new Font("Segoe UI", 8.2f, FontStyle.Bold);
+            btnRouterUi.Font = new Font("Segoe UI", 8.4f, FontStyle.Bold);
             btnRouterUi.Cursor = Cursors.Hand;
             btnRouterUi.Click += delegate { OpenRouterGateway(); };
-            intCard.Controls.Add(btnRouterUi);
+            proCard.Controls.Add(btnRouterUi);
+        }
 
-            // Live Telemetry Log Card
-            Panel logCard = MakeCard(16, 478, 344, 142);
-            logCard.BackColor = BgCardDark;
-            this.Controls.Add(logCard);
+        private void SwitchTab(int idx)
+        {
+            if (pnlLogOverlay != null) pnlLogOverlay.Visible = false;
+            pnlDashTab.Visible = (idx == 0);
+            pnlBubbleTab.Visible = (idx == 1);
 
-            Label lblLogHead = new Label();
-            lblLogHead.Text = "LIVE TELEMETRY LOG";
-            lblLogHead.Font = new Font("Segoe UI", 7.6f, FontStyle.Bold);
-            lblLogHead.ForeColor = NeonOrange;
-            lblLogHead.SetBounds(10, 6, 180, 15);
-            logCard.Controls.Add(lblLogHead);
+            btnTabDash.BackColor = (idx == 0) ? NeonOrange : Color.FromArgb(26, 29, 43);
+            btnTabDash.ForeColor = (idx == 0) ? BgObsidian : TextSecondary;
+            btnTabDash.FlatAppearance.BorderColor = (idx == 0) ? NeonOrangeBright : BorderSubtle;
 
-            Label lblClear = new Label();
-            lblClear.Text = "CLEAR";
-            lblClear.Font = new Font("Segoe UI", 7.6f, FontStyle.Bold);
-            lblClear.ForeColor = TextSecondary;
-            lblClear.SetBounds(286, 6, 48, 15);
-            lblClear.TextAlign = ContentAlignment.MiddleRight;
-            lblClear.Cursor = Cursors.Hand;
-            lblClear.Click += delegate { rtbLog.Clear(); };
-            logCard.Controls.Add(lblClear);
+            btnTabBubble.BackColor = (idx == 1) ? NeonOrange : Color.FromArgb(26, 29, 43);
+            btnTabBubble.ForeColor = (idx == 1) ? BgObsidian : TextSecondary;
+            btnTabBubble.FlatAppearance.BorderColor = (idx == 1) ? NeonOrangeBright : BorderSubtle;
+        }
 
-            rtbLog = new RichTextBox();
-            rtbLog.SetBounds(8, 24, 328, 110);
-            rtbLog.BackColor = BgCardDark;
-            rtbLog.ForeColor = TextMuted;
-            rtbLog.BorderStyle = BorderStyle.None;
-            rtbLog.Font = new Font("Consolas", 7.8f);
-            rtbLog.ReadOnly = true;
-            rtbLog.WordWrap = false;
-            rtbLog.ScrollBars = RichTextBoxScrollBars.Vertical;
-            logCard.Controls.Add(rtbLog);
+        private void UpdateLogButtonLabel()
+        {
+            if (btnOpenLog != null)
+            {
+                btnOpenLog.Text = ">_  LIVE TELEMETRY LOG  [" + logEntryCount + "]   ▲";
+            }
+        }
 
-            RefreshTargetUI();
-            RefreshIntervalUI();
+        private void InitFloatingBubble()
+        {
+            floatingBubble = new FloatingBubbleForm();
+            floatingBubble.ApplySettings(floatSizePx, floatOpacityPct, floatShowPing, floatSnapEdge, floatAutoDim, floatLocked);
+            floatingBubble.SetInitialLocation(floatPosX, floatPosY);
+
+            floatingBubble.KickRequested += delegate { TriggerManualKick(); };
+            floatingBubble.DashboardRequested += delegate { ToggleVisibility(); };
+            floatingBubble.LockChanged += delegate(bool locked)
+            {
+                floatLocked = locked;
+                if (chkFloatLock != null) chkFloatLock.Checked = locked;
+                SaveConfig();
+            };
+            floatingBubble.HideBubbleRequested += delegate
+            {
+                floatEnabled = false;
+                if (chkFloatEnabled != null) chkFloatEnabled.Checked = false;
+                SyncFloatingBubble();
+                SaveConfig();
+            };
+            floatingBubble.PositionSaved += delegate(Point pt)
+            {
+                floatPosX = pt.X;
+                floatPosY = pt.Y;
+                SaveConfig();
+            };
+
+            SyncFloatingBubble();
+        }
+
+        private void SyncFloatingBubble()
+        {
+            if (floatingBubble != null)
+            {
+                floatingBubble.ApplySettings(floatSizePx, floatOpacityPct, floatShowPing, floatSnapEdge, floatAutoDim, floatLocked);
+                if (floatEnabled)
+                {
+                    if (!floatingBubble.Visible) floatingBubble.Show();
+                }
+                else
+                {
+                    if (floatingBubble.Visible) floatingBubble.Hide();
+                }
+            }
+            if (menuFloatToggle != null) menuFloatToggle.Checked = floatEnabled;
+            if (btnQuickBubbleToggle != null)
+            {
+                btnQuickBubbleToggle.Text = floatEnabled ? "● ON" : "○ OFF";
+                btnQuickBubbleToggle.BackColor = floatEnabled ? Color.FromArgb(14, 38, 28) : Color.FromArgb(26, 29, 43);
+                btnQuickBubbleToggle.ForeColor = floatEnabled ? NeonGreen : TextSecondary;
+                btnQuickBubbleToggle.FlatAppearance.BorderColor = floatEnabled ? NeonGreen : BorderSubtle;
+            }
+        }
+
+        private void PaintSparkline(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int w = pnlSparkline.Width;
+            int h = pnlSparkline.Height;
+            g.Clear(BgCardDark);
+
+            using (Pen gp = new Pen(Color.FromArgb(34, 38, 58), 1f))
+            {
+                g.DrawLine(gp, 2, 8, w - 4, 8);
+                g.DrawLine(gp, 2, h / 2, w - 4, h / 2);
+                g.DrawLine(gp, 2, h - 8, w - 4, h - 8);
+            }
+
+            if (pingHistory.Count == 0)
+            {
+                using (Font f = new Font("Segoe UI", 7.8f))
+                using (SolidBrush b = new SolidBrush(TextMuted))
+                {
+                    g.DrawString("Waiting for live latency telemetry...", f, b, 6, h / 2 - 7);
+                }
+                return;
+            }
+
+            int maxVal = 250;
+            int minVal = int.MaxValue;
+            for (int i = 0; i < pingHistory.Count; i++)
+            {
+                if (pingHistory[i] > maxVal) maxVal = pingHistory[i];
+                if (pingHistory[i] > 0 && pingHistory[i] < minVal) minVal = pingHistory[i];
+            }
+            if (minVal == int.MaxValue) minVal = 0;
+
+            int latest = pingHistory[pingHistory.Count - 1];
+            Color accent = (latest == 0) ? NeonRed : (latest > 600 ? NeonOrangeBright : (latest > 350 ? NeonAmber : NeonGreen));
+
+            float padL = 4f, padR = 8f, padT = 14f, padB = 8f;
+            float cw = Math.Max(1f, w - padL - padR);
+            float ch = Math.Max(1f, h - padT - padB);
+            int n = pingHistory.Count;
+            PointF[] pts = new PointF[n];
+            for (int i = 0; i < n; i++)
+            {
+                float x = (n > 1) ? (padL + i * (cw / (n - 1))) : (padL + cw * 0.5f);
+                float v = Math.Min(maxVal, Math.Max(0, pingHistory[i]));
+                float y = h - padB - (v / maxVal) * ch;
+                pts[i] = new PointF(x, y);
+            }
+
+            if (n > 1)
+            {
+                using (GraphicsPath fill = new GraphicsPath())
+                {
+                    fill.AddLine(pts[0].X, h - padB, pts[0].X, pts[0].Y);
+                    fill.AddLines(pts);
+                    fill.AddLine(pts[n - 1].X, pts[n - 1].Y, pts[n - 1].X, h - padB);
+                    fill.CloseFigure();
+                    using (LinearGradientBrush lgb = new LinearGradientBrush(
+                        new RectangleF(0, padT, w, ch + 2),
+                        Color.FromArgb(65, accent),
+                        Color.FromArgb(0, accent),
+                        LinearGradientMode.Vertical))
+                    {
+                        g.FillPath(lgb, fill);
+                    }
+                }
+                using (Pen lp = new Pen(accent, 2.2f))
+                {
+                    g.DrawLines(lp, pts);
+                }
+            }
+
+            PointF last = pts[n - 1];
+            using (SolidBrush gb = new SolidBrush(Color.FromArgb(95, accent)))
+            {
+                g.FillEllipse(gb, last.X - 5, last.Y - 5, 10, 10);
+            }
+            using (SolidBrush cb = new SolidBrush(accent))
+            {
+                g.FillEllipse(cb, last.X - 2.5f, last.Y - 2.5f, 5, 5);
+            }
+
+            using (Font f = new Font("Consolas", 7.0f))
+            using (SolidBrush tb = new SolidBrush(TextMuted))
+            {
+                g.DrawString("PEAK " + maxVal + "ms • MIN " + minVal + "ms", f, tb, 4, 1);
+            }
         }
 
         private Button MakeHeaderBtn(string text, int x, Color fg)
@@ -590,10 +1371,10 @@ namespace HutchNetBoostPC
             return p;
         }
 
-        private Label AddStatCard(string title, string val, Color valColor, int x, int y, int w, out Label subLbl)
+        private Label AddStatCard(Control parent, string title, string val, Color valColor, int x, int y, int w, out Label subLbl)
         {
-            Panel card = MakeCard(x, y, w, 60);
-            this.Controls.Add(card);
+            Panel card = MakeCard(x, y, w, 62);
+            parent.Controls.Add(card);
 
             Label t = new Label();
             t.Text = title;
@@ -604,15 +1385,15 @@ namespace HutchNetBoostPC
 
             Label v = new Label();
             v.Text = val;
-            v.Font = new Font("Segoe UI", 11.8f, FontStyle.Bold);
+            v.Font = new Font("Segoe UI", 11.6f, FontStyle.Bold);
             v.ForeColor = valColor;
-            v.SetBounds(8, 19, w - 12, 22);
+            v.SetBounds(8, 20, w - 12, 22);
             card.Controls.Add(v);
 
             subLbl = new Label();
             subLbl.Font = new Font("Segoe UI", 6.8f);
             subLbl.ForeColor = TextSecondary;
-            subLbl.SetBounds(8, 42, w - 12, 13);
+            subLbl.SetBounds(8, 44, w - 12, 13);
             card.Controls.Add(subLbl);
 
             return v;
@@ -625,6 +1406,15 @@ namespace HutchNetBoostPC
             trayMenu.ForeColor = TextPrimary;
 
             menuKickNow = new ToolStripMenuItem("⚡ Kick Now (Instant Burst)", null, delegate { TriggerManualKick(); });
+            menuFloatToggle = new ToolStripMenuItem("Show Floating Kick Bubble", null, delegate
+            {
+                floatEnabled = !floatEnabled;
+                if (chkFloatEnabled != null) chkFloatEnabled.Checked = floatEnabled;
+                SyncFloatingBubble();
+                SaveConfig();
+            });
+            menuFloatToggle.Checked = floatEnabled;
+
             menuShowHide = new ToolStripMenuItem("Show / Hide Dashboard", null, delegate { ToggleVisibility(); });
             menuToggle = new ToolStripMenuItem("Stop Boost", null, delegate { ToggleBoost(); });
             ToolStripMenuItem menuDns = new ToolStripMenuItem("Flush DNS Cache", null, delegate { FlushDnsCache(); });
@@ -641,6 +1431,7 @@ namespace HutchNetBoostPC
             ToolStripMenuItem menuExit = new ToolStripMenuItem("Exit HutchNetBoost", null, delegate { ExitApp(); });
 
             trayMenu.Items.Add(menuKickNow);
+            trayMenu.Items.Add(menuFloatToggle);
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add(menuShowHide);
             trayMenu.Items.Add(menuToggle);
@@ -653,7 +1444,7 @@ namespace HutchNetBoostPC
 
             trayIcon = new NotifyIcon();
             trayIcon.Icon = iconIdle;
-            trayIcon.Text = "HutchNetBoost v2.0 PRO • Starting...";
+            trayIcon.Text = "HutchNetBoost v2.1 PRO • Starting...";
             trayIcon.ContextMenuStrip = trayMenu;
             trayIcon.Visible = true;
             trayIcon.MouseClick += delegate(object s, MouseEventArgs e)
@@ -692,25 +1483,7 @@ namespace HutchNetBoostPC
             }
         }
 
-        private void HideToTray()
-        {
-            this.Hide();
-        }
-
-        private void RefreshTargetUI()
-        {
-            foreach (KeyValuePair<string, Button> kv in targetButtons)
-            {
-                bool active = kv.Key == selectedTarget;
-                kv.Value.BackColor = active ? NeonOrange : Color.FromArgb(26, 29, 43);
-                kv.Value.ForeColor = active ? BgObsidian : TextSecondary;
-                kv.Value.FlatAppearance.BorderColor = active ? NeonOrangeBright : BorderSubtle;
-            }
-            txtCustomUrl.Enabled = (selectedTarget == "Custom");
-            txtCustomUrl.BackColor = (selectedTarget == "Custom") ? BgCardDark : Color.FromArgb(16, 18, 26);
-            txtCustomUrl.ForeColor = (selectedTarget == "Custom") ? TextPrimary : TextMuted;
-            UpdateEndpointLabel();
-        }
+        private void HideToTray() { this.Hide(); }
 
         private void RefreshIntervalUI()
         {
@@ -723,34 +1496,11 @@ namespace HutchNetBoostPC
             }
         }
 
-        private string GetEffectiveUrl()
-        {
-            if (selectedTarget == "Custom")
-            {
-                string raw = customUrl.Trim();
-                if (raw.Length == 0) return presets["Hutch"];
-                if (!raw.StartsWith("http://") && !raw.StartsWith("https://")) return "https://" + raw;
-                return raw;
-            }
-            return presets.ContainsKey(selectedTarget) ? presets[selectedTarget] : presets["Hutch"];
-        }
-
-        private void UpdateEndpointLabel()
-        {
-            lblEndpoint.Text = "TARGET: " + selectedTarget.ToUpper() + "  •  " + GetEffectiveUrl();
-        }
-
-        private void ToggleBoost()
-        {
-            if (isRunning) StopBoost(); else StartBoost();
-        }
+        private void ToggleBoost() { if (isRunning) StopBoost(); else StartBoost(); }
 
         private void TriggerManualKick()
         {
-            if (!isRunning)
-            {
-                StartBoost();
-            }
+            if (!isRunning) StartBoost();
             SignalWake("MANUAL_KICK");
         }
 
@@ -776,15 +1526,8 @@ namespace HutchNetBoostPC
             }
         }
 
-        private void OnNetworkChanged(object sender, NetworkAvailabilityEventArgs e)
-        {
-            TriggerNetSwitchDebounced();
-        }
-
-        private void OnNetworkAddressChanged(object sender, EventArgs e)
-        {
-            TriggerNetSwitchDebounced();
-        }
+        private void OnNetworkChanged(object sender, NetworkAvailabilityEventArgs e) { TriggerNetSwitchDebounced(); }
+        private void OnNetworkAddressChanged(object sender, EventArgs e) { TriggerNetSwitchDebounced(); }
 
         private void TriggerNetSwitchDebounced()
         {
@@ -804,10 +1547,12 @@ namespace HutchNetBoostPC
             dropCount = 0;
             totalNetMs = 0;
             uptimeSec = 0;
+            pingHistory.Clear();
+            pnlSparkline.Invalidate();
             stopEvent.Reset();
             ConsumeWakeReason();
 
-            UpdateUiState(EngineStatus.Connecting, 0, "v2.0 Engine ON -> " + selectedTarget + " | Parallel + Watchdog");
+            UpdateUiState(EngineStatus.Connecting, 0, "v2.1 Engine ON | Hutch 4G Keep-Alive + Watchdog", false);
 
             workerThread = new Thread(EngineLoop);
             workerThread.IsBackground = true;
@@ -820,7 +1565,7 @@ namespace HutchNetBoostPC
             isRunning = false;
             stopEvent.Set();
             wakeEvent.Set();
-            UpdateUiState(EngineStatus.Stopped, 0, "Boost stopped by user.");
+            UpdateUiState(EngineStatus.Stopped, 0, "Boost stopped by user.", false);
         }
 
         private void EngineLoop()
@@ -830,8 +1575,6 @@ namespace HutchNetBoostPC
 
             while (isRunning && !isExiting)
             {
-                string tName = selectedTarget;
-                string targetUrl = GetEffectiveUrl();
                 int intSec = intervalSec;
                 bool pauseOpt = autoPause;
                 bool preOpt = preEmptiveKick;
@@ -841,7 +1584,7 @@ namespace HutchNetBoostPC
                     if (!wasPaused)
                     {
                         wasPaused = true;
-                        SafeUpdate(EngineStatus.Paused, 0, "PAUSED | Waiting for Wi-Fi or Ethernet");
+                        SafeUpdate(EngineStatus.Paused, 0, "PAUSED | Waiting for Wi-Fi or Ethernet", false);
                     }
                     int waitRes = WaitHandle.WaitAny(waitHandles, 5000);
                     if (waitRes == 0 || !isRunning || isExiting) break;
@@ -852,14 +1595,13 @@ namespace HutchNetBoostPC
                 if (wasPaused)
                 {
                     wasPaused = false;
-                    SafeUpdate(EngineStatus.Connecting, 0, "Network restored -> Instant Wake-Up Burst");
-                    FireParallelBurst(targetUrl, true);
+                    SafeUpdate(EngineStatus.Connecting, 0, "Network restored -> Instant Wake-Up Burst", false);
+                    FireParallelBurst(HUTCH_TARGET_URL, true);
                 }
 
-                // Parallel dual-probe with Hard Watchdog Timeout (5.8s)
                 ProbeResult targetRes;
                 ProbeResult netRes;
-                RunParallelProbesWithWatchdog(targetUrl, "https://clients3.google.com/generate_204", WATCHDOG_TIMEOUT_MS, out targetRes, out netRes);
+                RunParallelProbesWithWatchdog(HUTCH_TARGET_URL, "https://clients3.google.com/generate_204", WATCHDOG_TIMEOUT_MS, out targetRes, out netRes);
 
                 if (!isRunning || isExiting) break;
 
@@ -871,9 +1613,9 @@ namespace HutchNetBoostPC
                 {
                     dropCount++;
                     kickCount++;
-                    sleepSec = 3;
-                    SafeUpdate(EngineStatus.Drop, 0, "DROP | " + tName + ": 000 (" + hSec + "s) | Parallel Wake-Up Burst!");
-                    FireParallelBurst(targetUrl, true);
+                    sleepSec = Math.Min(3, intSec);
+                    SafeUpdate(EngineStatus.Drop, 0, "DROP | Hutch: 000 (" + hSec + "s) | Parallel Wake-Up Burst!", true);
+                    FireParallelBurst(HUTCH_TARGET_URL, true);
                 }
                 else
                 {
@@ -892,18 +1634,18 @@ namespace HutchNetBoostPC
                     {
                         kickCount++;
                         sleepSec = Math.Min(4, intSec);
-                        SafeUpdate(EngineStatus.Kick, effPing, "KICK | Ping " + effPing + "ms (" + hSec + "s) -> Anti-Lag Burst! " + sleepSec + "s");
-                        FireParallelBurst(targetUrl, false);
+                        SafeUpdate(EngineStatus.Kick, effPing, "KICK | Ping " + effPing + "ms (" + hSec + "s) -> Anti-Lag Burst! " + sleepSec + "s", true);
+                        FireParallelBurst(HUTCH_TARGET_URL, false);
                     }
                     else if (effPing > 350)
                     {
                         sleepSec = Math.Min(6, intSec);
-                        SafeUpdate(EngineStatus.Slow, effPing, "SLOW | " + tName + ": " + targetRes.Code + " (" + hSec + "s) | Net: " + effPing + "ms | " + sleepSec + "s");
+                        SafeUpdate(EngineStatus.Slow, effPing, "SLOW | Hutch: " + targetRes.Code + " (" + hSec + "s) | Net: " + effPing + "ms | " + sleepSec + "s", false);
                     }
                     else
                     {
                         sleepSec = intSec;
-                        SafeUpdate(EngineStatus.Fast, effPing, "FAST | " + tName + ": " + targetRes.Code + " (" + hSec + "s) | Net: " + effPing + "ms | " + sleepSec + "s");
+                        SafeUpdate(EngineStatus.Fast, effPing, "FAST | Hutch: " + targetRes.Code + " (" + hSec + "s) | Net: " + effPing + "ms | " + sleepSec + "s", false);
                     }
                 }
 
@@ -916,13 +1658,13 @@ namespace HutchNetBoostPC
                     if (reason == "MANUAL_KICK")
                     {
                         kickCount++;
-                        SafeUpdate(EngineStatus.Kick, 0, "⚡ MANUAL KICK -> Firing 2x Parallel Burst!");
-                        FireParallelBurst(targetUrl, true);
+                        SafeUpdate(EngineStatus.Kick, -1, "⚡ MANUAL KICK -> Firing 2x Parallel Burst!", true);
+                        FireParallelBurst(HUTCH_TARGET_URL, true);
                     }
                     else if (reason == "NET_SWITCH")
                     {
-                        SafeUpdate(EngineStatus.Connecting, 0, "Network switch detected -> Instant re-sync");
-                        FireParallelBurst(targetUrl, false);
+                        SafeUpdate(EngineStatus.Connecting, -1, "Network switch detected -> Instant re-sync", false);
+                        FireParallelBurst(HUTCH_TARGET_URL, false);
                     }
                 }
             }
@@ -950,19 +1692,11 @@ namespace HutchNetBoostPC
             });
 
             Stopwatch sw = Stopwatch.StartNew();
-            int rem1 = Math.Max(1, watchdogMs - (int)sw.ElapsedMilliseconds);
-            bool done1 = ev1.WaitOne(rem1);
-            int rem2 = Math.Max(1, watchdogMs - (int)sw.ElapsedMilliseconds);
-            bool done2 = ev2.WaitOne(rem2);
+            bool done1 = ev1.WaitOne(Math.Max(1, watchdogMs - (int)sw.ElapsedMilliseconds));
+            bool done2 = ev2.WaitOne(Math.Max(1, watchdogMs - (int)sw.ElapsedMilliseconds));
 
-            if (!done1 && req1 != null)
-            {
-                try { req1.Abort(); } catch { }
-            }
-            if (!done2 && req2 != null)
-            {
-                try { req2.Abort(); } catch { }
-            }
+            if (!done1 && req1 != null) { try { req1.Abort(); } catch { } }
+            if (!done2 && req2 != null) { try { req2.Abort(); } catch { } }
 
             ev1.Close();
             ev2.Close();
@@ -993,12 +1727,8 @@ namespace HutchNetBoostPC
             Stopwatch sw = Stopwatch.StartNew();
             for (int i = 0; i < count; i++)
             {
-                int rem = Math.Max(1, 3400 - (int)sw.ElapsedMilliseconds);
-                bool done = evs[i].WaitOne(rem);
-                if (!done && reqs[i] != null)
-                {
-                    try { reqs[i].Abort(); } catch { }
-                }
+                bool done = evs[i].WaitOne(Math.Max(1, 3400 - (int)sw.ElapsedMilliseconds));
+                if (!done && reqs[i] != null) { try { reqs[i].Abort(); } catch { } }
                 evs[i].Close();
             }
         }
@@ -1067,7 +1797,6 @@ namespace HutchNetBoostPC
             try
             {
                 if (!NetworkInterface.GetIsNetworkAvailable()) return "OFFLINE";
-
                 string wifiInfo = TryReadWifiSummary();
                 if (!string.IsNullOrEmpty(wifiInfo)) return wifiInfo;
 
@@ -1078,19 +1807,13 @@ namespace HutchNetBoostPC
                     if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
                         nic.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
                     if (nic.GetIPProperties().GatewayAddresses.Count == 0) continue;
-
-                    if (nic.NetworkInterfaceType == NetworkInterfaceType.Ethernet)
-                        return "ETHERNET CONNECTED";
-                    if (nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
-                        return "WI-FI CONNECTED";
+                    if (nic.NetworkInterfaceType == NetworkInterfaceType.Ethernet) return "ETHERNET CONNECTED";
+                    if (nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211) return "WI-FI CONNECTED";
                     return nic.Name.ToUpper();
                 }
                 return "CONNECTED";
             }
-            catch
-            {
-                return "ACTIVE";
-            }
+            catch { return "ACTIVE"; }
         }
 
         private string TryReadWifiSummary()
@@ -1106,7 +1829,6 @@ namespace HutchNetBoostPC
                 {
                     string output = p.StandardOutput.ReadToEnd();
                     p.WaitForExit(2000);
-
                     if (output.IndexOf("connected", StringComparison.OrdinalIgnoreCase) < 0) return "";
                     if (output.IndexOf("disconnected", StringComparison.OrdinalIgnoreCase) >= 0 &&
                         output.IndexOf(": connected", StringComparison.OrdinalIgnoreCase) < 0) return "";
@@ -1135,17 +1857,11 @@ namespace HutchNetBoostPC
                     ProcessStartInfo psi = new ProcessStartInfo("ipconfig", "/flushdns");
                     psi.CreateNoWindow = true;
                     psi.UseShellExecute = false;
-                    using (Process p = Process.Start(psi))
-                    {
-                        p.WaitForExit(3000);
-                    }
+                    using (Process p = Process.Start(psi)) { p.WaitForExit(3000); }
                     SafeLog("↻ Windows DNS Cache flushed successfully!", NeonCyan);
                     if (isRunning) SignalWake("MANUAL_KICK");
                 }
-                catch
-                {
-                    SafeLog("DNS Flush failed.", NeonRed);
-                }
+                catch { SafeLog("DNS Flush failed.", NeonRed); }
             });
         }
 
@@ -1154,15 +1870,12 @@ namespace HutchNetBoostPC
             try
             {
                 string gw = FindDefaultGatewayIp();
-                if (string.IsNullOrEmpty(gw)) gw = "192.168.8.1";
+                if (string.IsNullOrEmpty(gw)) gw = "192.168.0.1";
                 string url = "http://" + gw;
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
                 SafeLog("Opened Router Admin UI -> " + url, NeonCyan);
             }
-            catch
-            {
-                SafeLog("Could not open Router UI.", NeonRed);
-            }
+            catch { SafeLog("Could not open Router UI.", NeonRed); }
         }
 
         private string FindDefaultGatewayIp()
@@ -1203,19 +1916,26 @@ namespace HutchNetBoostPC
             catch { }
         }
 
-        private void SafeUpdate(EngineStatus st, int pingMs, string logMsg)
+        private void SafeUpdate(EngineStatus st, int pingMs, string logMsg, bool pulseBubble)
         {
             if (isExiting || this.IsDisposed) return;
             try
             {
-                this.BeginInvoke(new Action(delegate { UpdateUiState(st, pingMs, logMsg); }));
+                this.BeginInvoke(new Action(delegate { UpdateUiState(st, pingMs, logMsg, pulseBubble); }));
             }
             catch { }
         }
 
-        private void UpdateUiState(EngineStatus st, int pingMs, string logMsg)
+        private void UpdateUiState(EngineStatus st, int pingMs, string logMsg, bool pulseBubble)
         {
             int avg = (okCount > 0) ? (int)(totalNetMs / okCount) : 0;
+
+            if (pingMs >= 0 && (st == EngineStatus.Fast || st == EngineStatus.Slow || st == EngineStatus.Kick || st == EngineStatus.Drop))
+            {
+                pingHistory.Add(pingMs);
+                if (pingHistory.Count > 28) pingHistory.RemoveAt(0);
+                pnlSparkline.Invalidate();
+            }
 
             if (pingMs > 0) lblPing.Text = pingMs + " ms";
             else if (st == EngineStatus.Stopped || st == EngineStatus.Drop) lblPing.Text = "-- ms";
@@ -1225,19 +1945,13 @@ namespace HutchNetBoostPC
             lblKicks.Text = kickCount.ToString();
             lblDropsSub.Text = dropCount + " DRP";
 
-            if (isRunning)
-            {
-                btnPower.Text = "STOP BOOST";
-                if (menuToggle != null) menuToggle.Text = "Stop Boost";
-            }
-            else
-            {
-                btnPower.Text = "START BOOST";
-                if (menuToggle != null) menuToggle.Text = "Start Boost";
-            }
+            btnPower.Text = isRunning ? "STOP BOOST" : "START BOOST";
+            if (menuToggle != null) menuToggle.Text = isRunning ? "Stop Boost" : "Start Boost";
 
             Color logColor = TextSecondary;
-            string tipText = "HutchNetBoost v2.0";
+            Color orbColor = NeonOrange;
+            string orbText = (pingMs > 0) ? (pingMs + "ms") : "...";
+            string tipText = "HutchNetBoost v2.1";
 
             switch (st)
             {
@@ -1248,8 +1962,10 @@ namespace HutchNetBoostPC
                     lblStatus.ForeColor = TextSecondary;
                     trayIcon.Icon = iconIdle;
                     this.Icon = iconIdle;
-                    tipText = "HutchNetBoost v2.0 • STOPPED";
+                    tipText = "HutchNetBoost v2.1 • STOPPED";
                     logColor = TextSecondary;
+                    orbColor = NeonOrange;
+                    orbText = "OFF";
                     break;
                 case EngineStatus.Connecting:
                     btnPower.FlatAppearance.BorderColor = NeonOrangeBright;
@@ -1257,8 +1973,10 @@ namespace HutchNetBoostPC
                     lblStatus.ForeColor = NeonOrangeBright;
                     trayIcon.Icon = iconIdle;
                     this.Icon = iconIdle;
-                    tipText = "HutchNetBoost v2.0 • Connecting...";
+                    tipText = "HutchNetBoost v2.1 • Connecting...";
                     logColor = NeonOrangeBright;
+                    orbColor = NeonOrange;
+                    orbText = "...";
                     break;
                 case EngineStatus.Fast:
                     btnPower.FlatAppearance.BorderColor = NeonGreen;
@@ -1269,6 +1987,7 @@ namespace HutchNetBoostPC
                     this.Icon = iconFast;
                     tipText = "HutchNetBoost • FAST " + pingMs + "ms | OK:" + okCount + " K:" + kickCount;
                     logColor = NeonGreen;
+                    orbColor = NeonGreen;
                     break;
                 case EngineStatus.Slow:
                     btnPower.FlatAppearance.BorderColor = NeonAmber;
@@ -1279,6 +1998,7 @@ namespace HutchNetBoostPC
                     this.Icon = iconSlow;
                     tipText = "HutchNetBoost • SLOW " + pingMs + "ms | OK:" + okCount;
                     logColor = NeonAmber;
+                    orbColor = NeonAmber;
                     break;
                 case EngineStatus.Kick:
                     btnPower.FlatAppearance.BorderColor = NeonOrangeBright;
@@ -1289,6 +2009,8 @@ namespace HutchNetBoostPC
                     this.Icon = iconKick;
                     tipText = "HutchNetBoost • KICK BURST! | K:" + kickCount;
                     logColor = NeonOrangeBright;
+                    orbColor = NeonOrangeBright;
+                    orbText = "KICK";
                     break;
                 case EngineStatus.Drop:
                     btnPower.FlatAppearance.BorderColor = NeonRed;
@@ -1299,6 +2021,8 @@ namespace HutchNetBoostPC
                     this.Icon = iconDrop;
                     tipText = "HutchNetBoost • DROP! Wake-Up | D:" + dropCount;
                     logColor = NeonRed;
+                    orbColor = NeonRed;
+                    orbText = "DROP";
                     break;
                 case EngineStatus.Paused:
                     btnPower.FlatAppearance.BorderColor = NeonCyan;
@@ -1309,11 +2033,18 @@ namespace HutchNetBoostPC
                     this.Icon = iconPaused;
                     tipText = "HutchNetBoost • PAUSED (Offline)";
                     logColor = NeonCyan;
+                    orbColor = NeonCyan;
+                    orbText = "OFF";
                     break;
             }
 
             if (tipText.Length > 63) tipText = tipText.Substring(0, 63);
             trayIcon.Text = tipText;
+
+            if (floatingBubble != null)
+            {
+                floatingBubble.UpdateTelemetry(orbColor, orbText, pulseBubble);
+            }
 
             if (!string.IsNullOrEmpty(logMsg))
             {
@@ -1323,16 +2054,15 @@ namespace HutchNetBoostPC
 
         private void AppendLog(string line, Color color)
         {
-            if (rtbLog.Lines.Length > 100)
-            {
-                rtbLog.Clear();
-            }
+            if (rtbLog.Lines.Length > 120) rtbLog.Clear();
             rtbLog.SelectionStart = 0;
             rtbLog.SelectionLength = 0;
             rtbLog.SelectionColor = color;
             rtbLog.SelectedText = line + Environment.NewLine;
             rtbLog.SelectionStart = 0;
             rtbLog.ScrollToCaret();
+            logEntryCount = Math.Min(120, logEntryCount + 1);
+            UpdateLogButtonLabel();
         }
 
         private string FormatUptime(long totalSec)
@@ -1355,16 +2085,19 @@ namespace HutchNetBoostPC
                     if (idx <= 0) continue;
                     string k = line.Substring(0, idx).Trim();
                     string v = line.Substring(idx + 1).Trim();
-                    if (k == "target" && presets.ContainsKey(v)) selectedTarget = v;
-                    else if (k == "custom_url" && v.Length > 0) customUrl = v;
-                    else if (k == "interval")
-                    {
-                        int parsed;
-                        if (int.TryParse(v, out parsed) && (parsed == 5 || parsed == 10 || parsed == 15 || parsed == 25))
-                            intervalSec = parsed;
-                    }
+                    int parsed;
+                    if (k == "interval" && int.TryParse(v, out parsed) && (parsed == 3 || parsed == 5 || parsed == 10 || parsed == 20)) intervalSec = parsed;
                     else if (k == "preemptive") preEmptiveKick = (v == "1");
                     else if (k == "auto_pause") autoPause = (v == "1");
+                    else if (k == "float_enabled") floatEnabled = (v == "1");
+                    else if (k == "float_size" && int.TryParse(v, out parsed)) floatSizePx = Math.Max(44, Math.Min(84, parsed));
+                    else if (k == "float_opacity" && int.TryParse(v, out parsed)) floatOpacityPct = Math.Max(25, Math.Min(100, parsed));
+                    else if (k == "float_show_ping") floatShowPing = (v == "1");
+                    else if (k == "float_snap") floatSnapEdge = (v == "1");
+                    else if (k == "float_autodim") floatAutoDim = (v == "1");
+                    else if (k == "float_locked") floatLocked = (v == "1");
+                    else if (k == "float_x" && int.TryParse(v, out parsed)) floatPosX = parsed;
+                    else if (k == "float_y" && int.TryParse(v, out parsed)) floatPosY = parsed;
                 }
             }
             catch { }
@@ -1376,11 +2109,18 @@ namespace HutchNetBoostPC
             {
                 string[] lines = new string[]
                 {
-                    "target=" + selectedTarget,
-                    "custom_url=" + customUrl,
                     "interval=" + intervalSec,
                     "preemptive=" + (preEmptiveKick ? "1" : "0"),
-                    "auto_pause=" + (autoPause ? "1" : "0")
+                    "auto_pause=" + (autoPause ? "1" : "0"),
+                    "float_enabled=" + (floatEnabled ? "1" : "0"),
+                    "float_size=" + floatSizePx,
+                    "float_opacity=" + floatOpacityPct,
+                    "float_show_ping=" + (floatShowPing ? "1" : "0"),
+                    "float_snap=" + (floatSnapEdge ? "1" : "0"),
+                    "float_autodim=" + (floatAutoDim ? "1" : "0"),
+                    "float_locked=" + (floatLocked ? "1" : "0"),
+                    "float_x=" + floatPosX,
+                    "float_y=" + floatPosY
                 };
                 File.WriteAllLines(configPath, lines);
             }
@@ -1434,6 +2174,10 @@ namespace HutchNetBoostPC
             }
             catch { }
             if (uptimeTimer != null) uptimeTimer.Stop();
+            if (floatingBubble != null)
+            {
+                try { floatingBubble.Close(); floatingBubble.Dispose(); } catch { }
+            }
             if (trayIcon != null)
             {
                 trayIcon.Visible = false;
@@ -1464,8 +2208,8 @@ namespace HutchNetBoostPC
             appMutex = new Mutex(true, "Local\\HutchNetBoostPC_TrayApp_Mutex", out createdNew);
             if (!createdNew)
             {
-                MessageBox.Show("HutchNetBoost PC is already running in your System Tray (bottom-right taskbar).\nRight-click the tray icon -> Exit first if upgrading to v2.0.",
-                    "HutchNetBoost PC v2.0 PRO", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("HutchNetBoost PC is already running in your System Tray (bottom-right taskbar).\nRight-click the tray icon -> Exit first before launching v2.1.",
+                    "HutchNetBoost PC v2.1 PRO", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 

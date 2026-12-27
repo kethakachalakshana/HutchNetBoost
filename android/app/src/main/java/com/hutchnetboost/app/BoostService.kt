@@ -9,14 +9,18 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.service.quicksettings.TileService
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +48,9 @@ class BoostService : Service() {
         const val ACTION_START = "com.hutchnetboost.app.ACTION_START"
         const val ACTION_STOP = "com.hutchnetboost.app.ACTION_STOP"
         const val ACTION_KICK_NOW = "com.hutchnetboost.app.ACTION_KICK_NOW"
+        const val ACTION_UPDATE_OVERLAY = "com.hutchnetboost.app.ACTION_UPDATE_OVERLAY"
+        const val ACTION_RESET_OVERLAY_POS = "com.hutchnetboost.app.ACTION_RESET_OVERLAY_POS"
+
         private const val CHANNEL_ID = "hutchnetboost_channel_v2"
         private const val NOTIFICATION_ID = 2001
         private const val NET_CHECK_URL = "https://clients3.google.com/generate_204"
@@ -53,11 +60,13 @@ class BoostService : Service() {
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var engineJob: Job? = null
     private var uptimeJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var floatingOverlay: FloatingOverlayController? = null
     private val wakeChannel = Channel<String>(Channel.CONFLATED)
 
     private var okCount = 0
@@ -72,6 +81,26 @@ class BoostService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        floatingOverlay = FloatingOverlayController(
+            context = this,
+            onKickTap = {
+                wakeChannel.trySend("MANUAL_KICK")
+            },
+            onDoubleTapOpenApp = {
+                try {
+                    val launch = Intent(this, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    startActivity(launch)
+                } catch (_: Exception) {}
+            },
+            onToggleLock = { locked ->
+                mainHandler.post {
+                    val msg = if (locked) "Bubble position locked" else "Bubble unlocked (drag to move)"
+                    Toast.makeText(applicationContext, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -79,6 +108,18 @@ class BoostService : Service() {
             ACTION_STOP -> {
                 stopEngine()
                 START_NOT_STICKY
+            }
+            ACTION_UPDATE_OVERLAY -> {
+                if (engineJob?.isActive == true) {
+                    floatingOverlay?.showOrUpdate()
+                }
+                START_STICKY
+            }
+            ACTION_RESET_OVERLAY_POS -> {
+                if (engineJob?.isActive == true) {
+                    floatingOverlay?.resetPositionToDefault()
+                }
+                START_STICKY
             }
             ACTION_KICK_NOW -> {
                 if (engineJob?.isActive == true) {
@@ -96,29 +137,38 @@ class BoostService : Service() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        floatingOverlay?.onConfigurationChanged()
+    }
+
     private fun startEngine() {
-        if (engineJob?.isActive == true) return
+        if (engineJob?.isActive == true) {
+            floatingOverlay?.showOrUpdate()
+            return
+        }
         okCount = 0
         kickCount = 0
         dropCount = 0
         totalNetMs = 0L
 
-        val preset = BoostPrefs.getPreset(this)
         val netSummary = NetworkInspector.getSummary(this)
-        BoostState.resetSession(preset.label, netSummary)
+        BoostState.resetSession(netSummary)
         BoostState.addLog(
-            LogEntry(now(), EngineStatus.CONNECTING, "v2.0 Engine ON -> ${preset.label} | WifiLock + Watchdog")
+            LogEntry(now(), EngineStatus.CONNECTING, "v2.1 Engine ON | Hutch 4G Keep-Alive + WifiLock")
         )
 
         acquireLocks()
         registerNetworkMonitor()
 
-        val initialNotification = buildNotification("Starting ${preset.label} boost...")
+        val initialNotification = buildNotification("Starting Hutch 4G boost...")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, initialNotification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(NOTIFICATION_ID, initialNotification)
         }
+        floatingOverlay?.showOrUpdate()
+        floatingOverlay?.updateTelemetry(EngineStatus.CONNECTING, 0)
         requestTileSync()
 
         uptimeJob?.cancel()
@@ -133,12 +183,11 @@ class BoostService : Service() {
         engineJob?.cancel()
         engineJob = serviceScope.launch {
             var wasPaused = false
+            val targetUrl = BoostPrefs.TARGET_URL
 
             while (isActive) {
                 renewLocksIfNeeded()
 
-                val presetNow = BoostPrefs.getPreset(this@BoostService)
-                val targetUrl = BoostPrefs.getEffectiveTargetUrl(this@BoostService)
                 val intervalSec = BoostPrefs.getIntervalSeconds(this@BoostService)
                 val autoPause = BoostPrefs.isAutoPauseEnabled(this@BoostService)
                 val preEmptive = BoostPrefs.isPreEmptiveEnabled(this@BoostService)
@@ -149,12 +198,12 @@ class BoostService : Service() {
                         BoostState.update {
                             it.copy(
                                 status = EngineStatus.PAUSED,
-                                activeTargetName = presetNow.label,
                                 networkSummary = "OFFLINE"
                             )
                         }
                         BoostState.addLog(LogEntry(now(), EngineStatus.PAUSED, "PAUSED | Waiting for Wi-Fi or Mobile Data"))
                         updateNotification("PAUSED • Waiting for network...")
+                        floatingOverlay?.updateTelemetry(EngineStatus.PAUSED, 0)
                         requestTileSync()
                     }
                     withTimeoutOrNull(5000L) { wakeChannel.receive() }
@@ -167,7 +216,6 @@ class BoostService : Service() {
                     fireParallelBurst(targetUrl, true)
                 }
 
-                // Parallel dual-probe wrapped in a Hard Watchdog Timeout so stuck DNS never freezes the loop
                 val probePair = withTimeoutOrNull(WATCHDOG_TIMEOUT_MS) {
                     coroutineScope {
                         val targetDeferred = async { probeUrlWithCancel(targetUrl, 4500) }
@@ -185,20 +233,21 @@ class BoostService : Service() {
                 if (targetRes.code == 0 && netRes.code == 0) {
                     dropCount++
                     kickCount++
-                    sleepSec = 3
+                    sleepSec = minOf(3, intervalSec)
+                    BoostState.recordPing(0)
                     BoostState.update {
                         it.copy(
                             status = EngineStatus.DROP,
                             lastPingMs = 0,
                             kickCount = kickCount,
-                            dropCount = dropCount,
-                            activeTargetName = presetNow.label
+                            dropCount = dropCount
                         )
                     }
                     BoostState.addLog(
-                        LogEntry(now(), EngineStatus.DROP, "DROP | ${presetNow.label}: 000 (${targetSecStr}s) | Parallel Wake-Up Burst!")
+                        LogEntry(now(), EngineStatus.DROP, "DROP | Hutch: 000 (${targetSecStr}s) | Parallel Wake-Up Burst!")
                     )
                     updateNotification("DROP • Auto-Kick Burst! | OK: $okCount | Kicks: $kickCount")
+                    floatingOverlay?.updateTelemetry(EngineStatus.DROP, 0, true)
                     requestTileSync()
                     fireParallelBurst(targetUrl, true)
                 } else {
@@ -206,6 +255,7 @@ class BoostService : Service() {
                     val effectivePing = if (netRes.code != 0) netMs else targetRes.elapsedMs.toInt()
                     totalNetMs += effectivePing
                     val avgMs = (totalNetMs / okCount).toInt()
+                    BoostState.recordPing(effectivePing)
 
                     val needsPreEmptive = preEmptive && (
                         targetRes.code == 0 ||
@@ -224,14 +274,14 @@ class BoostService : Service() {
                                 avgPingMs = avgMs,
                                 okCount = okCount,
                                 kickCount = kickCount,
-                                dropCount = dropCount,
-                                activeTargetName = presetNow.label
+                                dropCount = dropCount
                             )
                         }
                         BoostState.addLog(
                             LogEntry(now(), EngineStatus.KICK, "KICK | Ping ${effectivePing}ms (${targetSecStr}s) -> Anti-Lag Burst! Next ${sleepSec}s")
                         )
                         updateNotification("ANTI-LAG KICK • ${effectivePing}ms | OK: $okCount | Kicks: $kickCount")
+                        floatingOverlay?.updateTelemetry(EngineStatus.KICK, effectivePing, true)
                         fireParallelBurst(targetUrl, false)
                     } else if (effectivePing > 350) {
                         sleepSec = minOf(6, intervalSec)
@@ -242,14 +292,14 @@ class BoostService : Service() {
                                 avgPingMs = avgMs,
                                 okCount = okCount,
                                 kickCount = kickCount,
-                                dropCount = dropCount,
-                                activeTargetName = presetNow.label
+                                dropCount = dropCount
                             )
                         }
                         BoostState.addLog(
-                            LogEntry(now(), EngineStatus.SLOW, "SLOW | ${presetNow.label}: ${targetRes.code} (${targetSecStr}s) | Net: ${effectivePing}ms | ${sleepSec}s")
+                            LogEntry(now(), EngineStatus.SLOW, "SLOW | Hutch: ${targetRes.code} (${targetSecStr}s) | Net: ${effectivePing}ms | ${sleepSec}s")
                         )
-                        updateNotification("SLOW • ${effectivePing}ms (${presetNow.label}) | OK: $okCount")
+                        updateNotification("SLOW • ${effectivePing}ms | OK: $okCount | Kicks: $kickCount")
+                        floatingOverlay?.updateTelemetry(EngineStatus.SLOW, effectivePing)
                     } else {
                         sleepSec = intervalSec
                         BoostState.update {
@@ -259,14 +309,14 @@ class BoostService : Service() {
                                 avgPingMs = avgMs,
                                 okCount = okCount,
                                 kickCount = kickCount,
-                                dropCount = dropCount,
-                                activeTargetName = presetNow.label
+                                dropCount = dropCount
                             )
                         }
                         BoostState.addLog(
-                            LogEntry(now(), EngineStatus.FAST, "FAST | ${presetNow.label}: ${targetRes.code} (${targetSecStr}s) | Net: ${effectivePing}ms | ${sleepSec}s")
+                            LogEntry(now(), EngineStatus.FAST, "FAST | Hutch: ${targetRes.code} (${targetSecStr}s) | Net: ${effectivePing}ms | ${sleepSec}s")
                         )
-                        updateNotification("ACTIVE • ${effectivePing}ms (${presetNow.label}) | OK: $okCount | Kicks: $kickCount")
+                        updateNotification("ACTIVE • ${effectivePing}ms | OK: $okCount | Kicks: $kickCount")
+                        floatingOverlay?.updateTelemetry(EngineStatus.FAST, effectivePing)
                     }
                     requestTileSync()
                 }
@@ -277,6 +327,7 @@ class BoostService : Service() {
                     BoostState.update { it.copy(status = EngineStatus.KICK, kickCount = kickCount) }
                     BoostState.addLog(LogEntry(now(), EngineStatus.KICK, "⚡ MANUAL KICK -> Firing 2x Parallel Burst!"))
                     updateNotification("⚡ MANUAL KICK BURST! | OK: $okCount | Kicks: $kickCount")
+                    floatingOverlay?.updateTelemetry(EngineStatus.KICK, BoostState.uiState.value.lastPingMs, true)
                     fireParallelBurst(targetUrl, true)
                 } else if (wakeSignal == "NET_SWITCH") {
                     BoostState.addLog(LogEntry(now(), EngineStatus.CONNECTING, "Network switch detected -> Instant re-sync"))
@@ -303,6 +354,7 @@ class BoostService : Service() {
         uptimeJob?.cancel()
         engineJob = null
         uptimeJob = null
+        floatingOverlay?.hide()
         unregisterNetworkMonitor()
         releaseLocks()
         BoostState.addLog(LogEntry(now(), EngineStatus.STOPPED, "Boost stopped by user."))
@@ -448,7 +500,7 @@ class BoostService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "HutchNetBoost v2.0 Engine", NotificationManager.IMPORTANCE_LOW).apply {
+            val channel = NotificationChannel(CHANNEL_ID, "HutchNetBoost v2.1 Engine", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Live connection keep-alive & instant kick"
                 setShowBadge(false)
             }
@@ -474,7 +526,7 @@ class BoostService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_bolt)
-            .setContentTitle("HutchNetBoost v2.0")
+            .setContentTitle("HutchNetBoost v2.1 PRO")
             .setContentText(statusText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -492,6 +544,7 @@ class BoostService : Service() {
     private fun now(): String = timeFormat.format(Date())
 
     override fun onDestroy() {
+        floatingOverlay?.hide()
         unregisterNetworkMonitor()
         releaseLocks()
         serviceScope.cancel()

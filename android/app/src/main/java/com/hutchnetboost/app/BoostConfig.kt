@@ -10,19 +10,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-enum class NetworkPreset(val id: String, val label: String, val defaultUrl: String) {
-    HUTCH("hutch", "Hutch", "https://oneapp.hutch.lk"),
-    MOBITEL("mobitel", "Mobitel", "https://selfcare.mobitel.lk"),
-    DIALOG("dialog", "Dialog", "https://www.dialog.lk"),
-    AIRTEL("airtel", "Airtel", "https://www.airtel.lk"),
-    CUSTOM("custom", "Custom", "https://oneapp.hutch.lk");
-
-    companion object {
-        fun fromId(id: String?): NetworkPreset =
-            values().firstOrNull { it.id == id } ?: HUTCH
-    }
-}
-
 enum class EngineStatus {
     STOPPED, CONNECTING, FAST, SLOW, KICK, DROP, PAUSED
 }
@@ -42,8 +29,8 @@ data class BoostUiState(
     val kickCount: Int = 0,
     val dropCount: Int = 0,
     val uptimeSeconds: Long = 0L,
-    val activeTargetName: String = "Hutch",
     val networkSummary: String = "CHECKING...",
+    val pingHistory: List<Int> = emptyList(),
     val logs: List<LogEntry> = emptyList()
 )
 
@@ -53,6 +40,13 @@ object BoostState {
 
     fun update(transform: (BoostUiState) -> BoostUiState) {
         _uiState.update(transform)
+    }
+
+    fun recordPing(pingMs: Int) {
+        _uiState.update { current ->
+            val updated = (current.pingHistory + pingMs.coerceAtLeast(0)).takeLast(28)
+            current.copy(pingHistory = updated)
+        }
     }
 
     fun addLog(entry: LogEntry) {
@@ -65,7 +59,7 @@ object BoostState {
         _uiState.update { it.copy(logs = emptyList()) }
     }
 
-    fun resetSession(targetName: String, netSummary: String) {
+    fun resetSession(netSummary: String) {
         _uiState.update { current ->
             current.copy(
                 isRunning = true,
@@ -76,8 +70,8 @@ object BoostState {
                 kickCount = 0,
                 dropCount = 0,
                 uptimeSeconds = 0L,
-                activeTargetName = targetName,
-                networkSummary = netSummary
+                networkSummary = netSummary,
+                pingHistory = emptyList()
             )
         }
     }
@@ -88,36 +82,34 @@ object BoostState {
 }
 
 object BoostPrefs {
+    const val TARGET_URL = "https://oneapp.hutch.lk"
+
     private const val PREF_NAME = "hutchnetboost_prefs_v2"
-    private const val KEY_PRESET = "preset_id"
-    private const val KEY_CUSTOM_URL = "custom_url"
     private const val KEY_INTERVAL = "interval_sec"
     private const val KEY_AUTO_PAUSE = "auto_pause"
     private const val KEY_PREEMPTIVE = "preemptive_kick"
     private const val KEY_AUTO_BOOT = "auto_boot"
 
+    // Floating Kick Bubble prefs (v2.1 PRO)
+    private const val KEY_FLOAT_ENABLED = "float_enabled"
+    private const val KEY_FLOAT_SIZE_DP = "float_size_dp"
+    private const val KEY_FLOAT_OPACITY = "float_opacity"
+    private const val KEY_FLOAT_SHOW_PING = "float_show_ping"
+    private const val KEY_FLOAT_SNAP_EDGE = "float_snap_edge"
+    private const val KEY_FLOAT_AUTO_DIM = "float_auto_dim"
+    private const val KEY_FLOAT_LOCKED = "float_locked"
+    private const val KEY_FLOAT_HAPTIC = "float_haptic"
+    private const val KEY_FLOAT_POS_X = "float_pos_x"
+    private const val KEY_FLOAT_POS_Y = "float_pos_y"
+
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 
-    fun getPreset(context: Context): NetworkPreset =
-        NetworkPreset.fromId(prefs(context).getString(KEY_PRESET, NetworkPreset.HUTCH.id))
-
-    fun setPreset(context: Context, preset: NetworkPreset) {
-        prefs(context).edit().putString(KEY_PRESET, preset.id).apply()
-    }
-
-    fun getCustomUrl(context: Context): String =
-        prefs(context).getString(KEY_CUSTOM_URL, "https://oneapp.hutch.lk") ?: "https://oneapp.hutch.lk"
-
-    fun setCustomUrl(context: Context, url: String) {
-        prefs(context).edit().putString(KEY_CUSTOM_URL, url.trim()).apply()
-    }
-
     fun getIntervalSeconds(context: Context): Int =
-        prefs(context).getInt(KEY_INTERVAL, 10).coerceIn(5, 30)
+        prefs(context).getInt(KEY_INTERVAL, 10).coerceIn(3, 30)
 
     fun setIntervalSeconds(context: Context, seconds: Int) {
-        prefs(context).edit().putInt(KEY_INTERVAL, seconds.coerceIn(5, 30)).apply()
+        prefs(context).edit().putInt(KEY_INTERVAL, seconds.coerceIn(3, 30)).apply()
     }
 
     fun isAutoPauseEnabled(context: Context): Boolean =
@@ -141,14 +133,75 @@ object BoostPrefs {
         prefs(context).edit().putBoolean(KEY_AUTO_BOOT, enabled).apply()
     }
 
-    fun getEffectiveTargetUrl(context: Context): String {
-        val preset = getPreset(context)
-        if (preset == NetworkPreset.CUSTOM) {
-            val raw = getCustomUrl(context).trim()
-            if (raw.isEmpty()) return NetworkPreset.HUTCH.defaultUrl
-            return if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
-        }
-        return preset.defaultUrl
+    // Floating Bubble getters/setters
+    fun isFloatingEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FLOAT_ENABLED, false)
+
+    fun setFloatingEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FLOAT_ENABLED, enabled).apply()
+    }
+
+    fun getFloatingSizeDp(context: Context): Int =
+        prefs(context).getInt(KEY_FLOAT_SIZE_DP, 54).coerceIn(38, 76)
+
+    fun setFloatingSizeDp(context: Context, sizeDp: Int) {
+        prefs(context).edit().putInt(KEY_FLOAT_SIZE_DP, sizeDp.coerceIn(38, 76)).apply()
+    }
+
+    fun getFloatingOpacity(context: Context): Int =
+        prefs(context).getInt(KEY_FLOAT_OPACITY, 85).coerceIn(20, 100)
+
+    fun setFloatingOpacity(context: Context, percent: Int) {
+        prefs(context).edit().putInt(KEY_FLOAT_OPACITY, percent.coerceIn(20, 100)).apply()
+    }
+
+    fun isFloatingShowPing(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FLOAT_SHOW_PING, true)
+
+    fun setFloatingShowPing(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FLOAT_SHOW_PING, enabled).apply()
+    }
+
+    fun isFloatingSnapEdge(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FLOAT_SNAP_EDGE, true)
+
+    fun setFloatingSnapEdge(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FLOAT_SNAP_EDGE, enabled).apply()
+    }
+
+    fun isFloatingAutoDim(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FLOAT_AUTO_DIM, true)
+
+    fun setFloatingAutoDim(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FLOAT_AUTO_DIM, enabled).apply()
+    }
+
+    fun isFloatingLocked(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FLOAT_LOCKED, false)
+
+    fun setFloatingLocked(context: Context, locked: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FLOAT_LOCKED, locked).apply()
+    }
+
+    fun isHapticEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FLOAT_HAPTIC, true)
+
+    fun setHapticEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FLOAT_HAPTIC, enabled).apply()
+    }
+
+    fun getFloatingPosX(context: Context): Int =
+        prefs(context).getInt(KEY_FLOAT_POS_X, -1)
+
+    fun getFloatingPosY(context: Context): Int =
+        prefs(context).getInt(KEY_FLOAT_POS_Y, -1)
+
+    fun setFloatingPos(context: Context, x: Int, y: Int) {
+        prefs(context).edit().putInt(KEY_FLOAT_POS_X, x).putInt(KEY_FLOAT_POS_Y, y).apply()
+    }
+
+    fun resetFloatingPos(context: Context) {
+        prefs(context).edit().remove(KEY_FLOAT_POS_X).remove(KEY_FLOAT_POS_Y).apply()
     }
 }
 
